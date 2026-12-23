@@ -17,6 +17,100 @@ namespace MmdPmx {
     [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int GetMenuString(H menu,uint i,StringBuilder b,int size,uint flags);
     static string MenuName(H m,int i){var b=new StringBuilder(220);GetMenuString(m,(uint)i,b,b.Capacity,1024);return b.ToString();}
 
+    [DllImport("user32.dll")] static extern uint GetMenuState(H menu,uint id,uint flags);
+    static bool? MenuChecked(H main,int pos,uint id,string label){
+        H menu=GetSubMenu(GetMenu(main),pos);
+        if(menu==H.Zero||!Enumerable.Range(0,Math.Max(0,GetMenuItemCount(menu))).Any(i=>GetMenuItemID(menu,i)==id && MenuName(menu,i).Contains(label)))return null;
+        uint f=GetMenuState(menu,id,0);
+        if(f==UInt32.MaxValue || (f&3)!=0)return null;
+        return (f&8)!=0;
+    }
+    static object Effects(H main){
+        return new {
+            codePage=Encoding.Default.CodePage,
+            enabled=MenuChecked(main,8,40006,"エフェクト使用"),autoUpdate=MenuChecked(main,8,40001,"自動更新"),
+            antialias=MenuChecked(main,2,277,"抗锯齿"),axis=MenuChecked(main,2,215,"显示坐标轴"),
+            groundShadow=MenuChecked(main,2,221,"显示地面阴影"),
+            accessories=ListSlots(Item(main,471,"ComboBox",false))
+        };
+    }
+    static void SetMenu(H main,int pos,int id,string label,bool value){
+        bool? before=MenuChecked(main,pos,(uint)id,label);
+        if(!before.HasValue)throw new InvalidOperationException("Menu unavailable: "+label);
+        if(before==value)return;
+        if(!PostMessage(main,0x111,new H(id),H.Zero))throw new InvalidOperationException("Menu command failed");
+        for(int i=0;i<25;i++){
+            Thread.Sleep(120);
+            if(MenuChecked(main,pos,(uint)id,label)==value)return;
+        }
+        throw new InvalidOperationException("MMD did not confirm setting "+label);
+    }
+    static void SetEffects(H main,Map r){
+        if(r.ContainsKey("enabled"))SetMenu(main,8,40006,"エフェクト使用",r.Flag("enabled"));
+        if(r.ContainsKey("autoUpdate"))SetMenu(main,8,40001,"自動更新",r.Flag("autoUpdate"));
+        if(r.ContainsKey("antialias"))SetMenu(main,2,277,"抗锯齿",r.Flag("antialias"));
+        if(r.ContainsKey("axis"))SetMenu(main,2,215,"显示坐标轴",r.Flag("axis"));
+        if(r.ContainsKey("groundShadow"))SetMenu(main,2,221,"显示地面阴影",r.Flag("groundShadow"));
+        if(r.Flag("refresh")){
+            if(!MenuChecked(main,8,40004,"全て更新").HasValue || !PostMessage(main,0x111,new H(40004),H.Zero))
+                throw new InvalidOperationException("MMEffect refresh unavailable.");
+            Thread.Sleep(650);
+        }
+    }
+    static void EffectLoad(int pid,H main,Map r){
+        string file=r.S("path");
+        string name=Path.GetFileName(file);
+        if(!new[]{"ray.x","Diffusion.x","AutoLuminous.x"}.Contains(name) || MenuChecked(main,8,40006,"エフェクト使用")!=true)
+            throw new InvalidOperationException("Expected a supported effect and enabled MMEffect");
+        if(Send(Item(main,436,"ComboBox"),0x147,0,0)!=0)SelectModel(main,0);
+        H box=Item(main,471,"ComboBox");
+        var before=ListSlots(box);
+        if(before.Contains(name,StringComparer.OrdinalIgnoreCase))throw new InvalidOperationException("Effect already present.");
+        Drop(main,file,true);
+        for(int i=0;i<70;i++){
+            Thread.Sleep(180);
+            if(Prompts(pid,main).Length!=0)break;
+            if(ListSlots(box).Length>before.Length)break;
+        }
+    }
+    const string AssignmentTitle="エフェクトファイル割り当て";
+    static void AssignmentTarget(int pid,H main,string path,bool load){
+        H h=WaitPrompt(pid,main,load?"打开":"另存为");
+        var children=Windows(pid,h);
+        if(!children.Any(c=>Class(c)=="ComboBox" && Text(c).ToLowerInvariant().Contains("*.emm")) ||
+           File.Exists(path)!=load)throw new InvalidOperationException("Unexpected MMEffect file dialog or target.");
+        H edit=children.Single(c=>Class(c)=="Edit" && GetDlgCtrlID(c)==(load?1148:1001));
+        SetText(edit,path);
+        Click(h,1);
+        Thread.Sleep(500);
+        H assign=WaitPrompt(pid,main,AssignmentTitle);
+        if(!File.Exists(path) || new FileInfo(path).Length<20)throw new InvalidOperationException("MMEffect assignment file unavailable.");
+        if(Field(assign,1,"Button")!="OK" || Item(assign,1005,"Button",false)==H.Zero)
+            throw new InvalidOperationException("Unknown MMEffect assignment window");
+        Click(assign,1);
+        for(int i=0;i<65;i++){
+            Thread.Sleep(100);
+            if(IsWindowEnabled(main) && Prompts(pid,main).Length==0)return;
+        }
+        throw new InvalidOperationException("MMEffect did not finish assigning effects. Inspect mmd_state.");
+    }
+    static void AssignmentFile(int pid,H main,Map r){
+        string path=Path.GetFullPath(r.S("path"));
+        string root=Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"..","local","assignments"))+"\\";
+        bool load=r.Flag("load");
+        if(!path.StartsWith(root,StringComparison.OrdinalIgnoreCase)||path.Length>235||
+           !System.Text.RegularExpressions.Regex.IsMatch(path.Substring(root.Length),@"^[a-f0-9-]{36}\\(before|applied|after)\.emm$")||
+           !Directory.Exists(Path.GetDirectoryName(path)) || File.Exists(path)!=load ||
+           load!=(Path.GetFileName(path)=="applied.emm"))throw new ArgumentException("Unexpected MMEffect target");
+        if(MenuChecked(main,8,40005,"エフェクト割当")!=false || MenuChecked(main,8,40006,"エフェクト使用")!=true)
+            throw new InvalidOperationException("MMEffect assignment menu unavailable.");
+        if(!PostMessage(main,0x111,new H(40005),H.Zero))throw new InvalidOperationException("MMEffect window failed.");
+        H assign=WaitPrompt(pid,main,AssignmentTitle);
+        int id=load?40009:40010;
+        if(!MenuChecked(assign,0,(uint)id,load?"設定を読込":"設定を保存").HasValue ||
+           !PostMessage(assign,0x111,new H(id),H.Zero))throw new InvalidOperationException("MMEffect file menu unavailable.");
+        AssignmentTarget(pid,main,path,load);
+    }
     static void SetText(H h,string text) {
         H r;
         if(SetTextTimeout(h,12,H.Zero,text,0x23,800,out r)==H.Zero || r==H.Zero || Text(h)!=text)

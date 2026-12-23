@@ -33,6 +33,57 @@ test('jobs reject paths and unknown frame rates before dispatch',async()=>{
   await assert.rejects(invoke('mmd_export_video',{path:'C:\\file.mp4',end:3,fps:20}));
 });
 
+import {configure} from '../effects.mjs';
+import {classify,assignments} from '../ray.mjs';
+import {updateAssignments} from '../assignments.mjs';
+import {courierMotion} from './motion.mjs';
+
+test('tools expose default inputs as optional and reject generic shader paths',async()=>{
+  assert.deepEqual(tools.get('pmx_ray_materials').spec.inputSchema.required,['revision','profile']);
+  assert.deepEqual(tools.get('mmd_export_video').spec.inputSchema.required,['path','end']);
+  await assert.rejects(invoke('mme_load',{profile:'C:\\test.x'}));
+  await assert.rejects(invoke('mme_control',{menu:40001}));
+  await assert.rejects(invoke('mme_prepare',{effect:'custom',path:'x.fx'}));
+  await assert.rejects(invoke('mme_prepare',{effect:'ray',values:{arbitrary:1}}));
+});
+
+test('effect edits preserve the original code page, enforce limits and reject duplicate definitions',()=>{
+  const sample=Buffer.from('// \x82\xa0\r\nfloat Extent\n<\n> = float( 0.002 );\nfloat Strength < > = float( 0.7 );\n#define MIX_TYPE  1\n','latin1');
+  const p=configure('diffusion',sample,{Strength:0.34,MIX_TYPE:0});
+  assert.equal(p.before.Strength,0.7);
+  assert.equal(p.after.MIX_TYPE,0);
+  assert.deepEqual(p.data.subarray(0,7),sample.subarray(0,7));
+  assert.equal(configure('diffusion',p.data,{}).before.Strength,0.34);
+  assert.throws(()=>configure('diffusion',sample,{Extent:1}));
+  assert.throws(()=>configure('diffusion',sample,{MIX_TYPE:0.5}));
+  assert.throws(()=>configure('diffusion',sample,{AA_QUALITY:2}));
+  assert.throws(()=>configure('diffusion',Buffer.concat([sample,sample]),{}));
+});
+test('material classification, overrides and duplicate index rejection',()=>{
+  const names=['髪','面部皮肤','金属','镜片','スカート布','发光','未命名'];
+  const rows=names.map((name,index)=>({index,name,nameEn:''}));
+  assert.deepEqual(rows.map(classify),['hair','skin','metal','glass','cloth','light','default']);
+  assert.equal(assignments(rows,[{index:0,preset:'default'}])[0].preset,'default');
+  assert.throws(()=>assignments(rows,[{index:0},{index:0}]));
+  assert.throws(()=>assignments(rows,[{index:7}]));
+});
+test('EMM round-trip matches the Ray owner, preserves other sections and verifies each subset',()=>{
+  const file=join(root,'test.emm'),spec={path:join(root,'model.pmx'),ray:join(root,'ray.x'),main:join(root,'main.fx'),base:join(root,'base.fx'),materials:[join(root,'skin.fx'),join(root,'eye.fx')]};
+  const input=['[Info]','Version = 3','','[Object]','Acs1 = ray.x','Pmd2 = model.pmx','Pmd3 = other.pmx','[Effect]','Pmd2 = none','Pmd3 = other.fx','[Effect@MaterialMap]','Owner = Acs1','Pmd2.show = false','Pmd2[1] = old.fx','[Effect@PSSM1]','Pmd2 = shadow.fx',''].join('\r\n');
+  const patched=updateAssignments(input,file,spec);
+  assert(patched.includes('Pmd3 = other.fx') && patched.includes('Pmd2 = shadow.fx'));
+  assert(!patched.includes('old.fx'));
+  assert.equal(updateAssignments(patched,file,spec,true),patched);
+  assert.throws(()=>updateAssignments(patched.replace('eye.fx','wrong.fx'),file,spec,true));
+  assert.throws(()=>updateAssignments(input.replace('Owner = Acs1','Owner = Acs2'),file,spec));
+  assert.throws(()=>updateAssignments(input.replace('other.pmx','model.pmx'),file,spec));
+});
+test('showcase motion has 150 camera frames and all model keys serialized',()=>{
+  const {motion,camera}=courierMotion();
+  assert.equal(make(motion).readUInt32LE(50),73);
+  assert.equal(make(camera).readUInt32LE(58),150);
+});
+
 const make=args=>makeVmd(z.strictObject(vmdInput).parse(args));
 const root=fileURLToPath(new URL('../',import.meta.url));
 const key={frame:0,target:[0,12,0],distance:-35,rotationDegrees:[0,30,0],fov:42};

@@ -125,9 +125,9 @@ namespace MmdPmx {
         H h=Item(parent,id,"Button");
         if(!IsWindowEnabled(h) || !PostMessage(h,0xF5,H.Zero,H.Zero))throw new InvalidOperationException("Button is unavailable");
     }
-    static void Drop(H target,string path) {
+    static void Drop(H target,string path,bool effect=false) {
         if(!Path.IsPathRooted(path) || !File.Exists(path) || path.Length>=254 ||
-           !new[]{".pmd",".pmx",".vmd",".wav",".vpd"}.Contains(Path.GetExtension(path).ToLowerInvariant()))
+           !(effect?new[]{".x"}:new[]{".pmd",".pmx",".vmd",".wav",".vpd"}).Contains(Path.GetExtension(path).ToLowerInvariant()))
             throw new ArgumentException("Invalid or too long MMD asset path.");
         byte[] names=Encoding.Unicode.GetBytes(path+"\0\0");
         var block=GlobalAlloc(0x40,new UIntPtr((uint)(20+names.Length)));
@@ -185,6 +185,7 @@ namespace MmdPmx {
         if(req.ContainsKey("instance") && req.S("instance")!=pid+"-"+main.ToInt64()+"-"+p.StartTime.ToUniversalTime().Ticks)
             throw new InvalidOperationException("MMD instance changed.");
         if(op=="state")return State(pid,main);
+        if(op=="effects")return Effects(main);
 
         // Only a new destination can be handed to the AVI dialog.
         if(op=="exportAvi")return StartAvi(pid,main,req);
@@ -207,6 +208,9 @@ namespace MmdPmx {
         if(req.ContainsKey("expectedSlot") && Send(Item(main,436,"ComboBox"),0x147,0,0)!=req.N("expectedSlot"))
             throw new InvalidOperationException("The active MMD slot changed; read mmd_state again.");
         switch(op) {
+        case "assignments":AssignmentFile(pid,main,req);break;
+        case "setEffects":SetEffects(main,req);return Effects(main);
+        case "effectLoad":EffectLoad(pid,main,req);break;
         case "retire":Retire(pid,main,req);break;
         case "seek":
             int f=req.N("frame");

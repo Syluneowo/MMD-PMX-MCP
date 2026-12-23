@@ -6,6 +6,7 @@ import {writeFile,mkdir} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
 import {join} from 'node:path';
 import assert from 'node:assert/strict';
+import {tools} from '../tools.mjs';
 const root=fileURLToPath(new URL('../',import.meta.url));
 const proc=spawn('codex.exe',['app-server','--listen','stdio://'],{cwd:root,stdio:['pipe','pipe','ignore'],windowsHide:true});
 const outstanding=new Map();
@@ -41,23 +42,32 @@ try{
   assert(bridge,'Missing server mmd_pmx');
   const names=Object.keys(bridge.tools);
   console.log('Discovered tools',names.length,names.join(' '));
-  assert(names.includes('bridge_status'));
+  assert.deepEqual([...names].sort(),[...tools.keys()].sort(),'Codex tools differ from the current source');
   async function call(tool,args={}){
     const r=await rpc('mcpServer/tool/call',{threadId:thread.id,server:name,tool,arguments:args});
     if(r.isError)throw new Error(tool+' failed '+JSON.stringify(r.content).slice(0,400));
     return JSON.parse(r.content[0].text);
   }
   const status=await call('bridge_status');
-  const mmd=status.mmd.filter(p=>p.connected);
-  const pmx=status.pmx.filter(p=>p.connected);
+  const mmd=status.mmd.filter(p=>p.connected&&(!process.env.MMD_PID||p.pid===Number(process.env.MMD_PID)));
+  const pmx=status.pmx.filter(p=>p.connected&&(!process.env.PMX_PID||p.pid===Number(process.env.PMX_PID)));
+  if(process.env.MMD_PID)assert.equal(mmd.length,1,'Specified MMD instance unavailable');
+  if(process.env.PMX_PID)assert.equal(pmx.length,1,'Specified PMXEditor instance unavailable');
   const report={checkedAt:new Date().toISOString(),server:name,tools:names,connected:{mmd:mmd.length,pmx:pmx.length}};
   if(mmd.length===1){
     const data=await call('mmd_state',{pid:mmd[0].pid});
-    report.mmd={slots:data.slots.length,frame:data.frame};
+    const effects=await call('mme_state',{pid:mmd[0].pid});
+    report.mmd={slots:data.slots.length,frame:data.frame,mme:effects.enabled};
   }
   if(pmx.length===1){
     const data=await call('pmx_summary',{pid:pmx[0].pid});
-    report.pmx={vertices:data.counts.vertices,triangles:data.counts.triangles};
+    report.pmx={vertices:data.counts.vertices,triangles:data.counts.triangles,plugin:pmx[0].version};
+    if(process.env.RAY_PROFILE){
+      const preview=await call('pmx_ray_materials',{pid:pmx[0].pid,revision:data.revision,profile:process.env.RAY_PROFILE});
+      assert(!preview.applied);
+      assert.equal(preview.plan.length,data.counts.materials);
+      report.pmx.materials=preview.plan.length;
+    }
   }
   console.log('Codex RPC OK',JSON.stringify(report));
   await mkdir(join(root,'local'),{recursive:true});

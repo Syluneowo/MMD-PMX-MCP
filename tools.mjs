@@ -2,6 +2,8 @@ import {z} from 'zod';
 import {registerRig} from './rig.mjs';
 import {registerSync} from './sync.mjs';
 import {registerVideo} from './video.mjs';
+import {registerEffects} from './effects.mjs';
+import {registerRay} from './ray.mjs';
 import {win32 as path} from 'node:path';
 import {stat, realpath} from 'node:fs/promises';
 import {randomUUID} from 'node:crypto';
@@ -19,7 +21,7 @@ const assets=[...modelTypes,'.vmd','.vpd','.wav'];
 export const tools=new Map();
 function tool(name,description,fields,run,readOnly=false) {
   const schema=z.strictObject(fields);
-  const inputSchema=z.toJSONSchema(schema,{target:'draft-7'});
+  const inputSchema=z.toJSONSchema(schema,{target:'draft-7',io:'input'});
   delete inputSchema.$schema;
   tools.set(name,{spec:{name,description,inputSchema,annotations:{
     readOnlyHint:readOnly,destructiveHint:!readOnly && !['pmx_open','mmd_open','pmx_select','mmd_seek','mmd_view','vmd_create','pmx_export_copy'].includes(name),
@@ -103,7 +105,14 @@ async function loadAsset(id,asset,confirmModel,expectedSlot) {
   if(isModel && confirmModel && after.dialogs.length===1 && after.dialogs[0].modelPrompt) {
     after=await desktop({op:'modelPrompt',pid:id,accept:true,token:after.dialogs[0].modelPrompt});
   }
-  const verified=isModel && after.slots.length>before.slots.length;
+  if(isModel && confirmModel && !after.dialogs.length){
+    for(let i=0;i<25 && (!after.enabled || after.slots.length===before.slots.length);i++){
+      await sleep(180);
+      after=await getState(id);
+      if(after.dialogs.length)break;
+    }
+  }
+  const verified=isModel && after.slots.length>before.slots.length && after.enabled && !after.dialogs.length;
   return {path:asset,result:verified?'model_added':after.dialogs.length?'dialog_pending':'sent_unverified',state:after};
 }
 
@@ -166,6 +175,8 @@ tool('vmd_create','新建线性插值的 VMD 文件。使用 30 fps。模型动�
 registerRig({tool,pid,revision,activePmx});
 registerSync({tool,pid,revision,checkPmx});
 registerVideo({tool,pid,dest,file,validatePath,getState});
+registerEffects({tool,pid,revision});
+registerRay({tool,pid,revision,dest,activePmx,validatePath,invoke});
 
 export async function invoke(name,args) {
   const entry=tools.get(name);

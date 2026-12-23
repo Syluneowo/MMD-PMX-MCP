@@ -1,6 +1,6 @@
 # MMD 与 PMXEditor 的本地 MCP
 
-服务名为 `mmd_pmx`，适配Windows 上的 MikuMikuDance 十周年汉化版 x64 和 PMXEditor 0.2.5.7 x64。Codex 通过标准输入和输出启动服务。它不监听网络端口，也不需要额外的 API 密钥。
+服务名为 `mmd_pmx`，适配 Windows 上的 MikuMikuDance 十周年汉化版 x64 和 PMXEditor 0.2.5.7 x64。Codex 通过标准输入和输出启动服务。它不监听网络端口，也不需要额外的 API 密钥。
 
 ## 安装
 
@@ -30,6 +30,10 @@ node call.mjs bridge_status
 - “列出所有材质及贴图名，先告诉我哪几项是头发，先别改。”
 - “把选中材质的透明度改成 0.6，保留 RGB，给我看效果。不要覆盖文件。”
 - “把当前模型另存成一份新 PMX，加载到 MMD，保留原工程里的模型。”
+- “给编辑器里的模型开一个 15 分钟的 MMD 同步预览，告诉我新窗口的 PID。”
+- “预演给飘带材质生成五节骨链和权重，先列出会影响的顶点数量。”
+- “用一份独立的 Ray 特效预演材质分配。确认后新开 MMD 加载环境光和模型，核对每项材质。”
+- “把新场景第 0 到 149 帧导出到我指定的新 MP4，完成后核对帧数和分辨率。”
 - “给 MMD 相机做一段 90 帧的推近镜头，从距离 45 到 30。先生成新 VMD，告诉我保存位置，等我同意再载入。”
 
 若某个对话没有显示工具，可新建 Codex 对话。也可直接用本项目的 `call.mjs` 连接同一服务。没有必要为此关闭正在编辑的模型。
@@ -45,7 +49,7 @@ node call.mjs bridge_status
 - VMD、VPD 会影响目标时间线。先确认帧号和目标槽位，再载入。仅模型信息弹窗支持按标识确认或取消，其他弹窗需在 MMD 中处理。投递成功且未能确认的结果标为 `sent_unverified`，应跳转到已知帧核对读数。
 - 本地实测使用随 MMD 附带的 AutoLuminous 示例和自动生成的复杂角色。实际效果取决于模型和软件版本。
 
-## 28 个工具
+## 34 个工具
 
 | 工具 | 能做什么 |
 |---|---|
@@ -99,6 +103,28 @@ node call.mjs bridge_status
 视频导出需要 PATH 能运行 ffprobe.exe，MP4 还需带 libx264 的 ffmpeg.exe。请保持窗口空闲，导出期间不要操作工程。原生 AVI 每段最多约 1.9 GB。MP4 自动分段转码，audio 可指定本地 WAV，按起始帧截取。分段时 MMD 会重新模拟物理，跨段可能不连续。视频使用 MMD 当前分辨率、显示和特效设置。文件已存在时拒绝覆盖。失败的中间文件会保留供排查。
 
 后台任务在 local/jobs 下记录状态。断开 MCP 连接后可凭 jobId 查询。系统重启不会自动恢复，意外退出时先查状态和文件，再清理对应的残留锁。运行 `node test/preview.mjs` 可用新开的测试窗口验证编辑、同步、撤销与分段视频。
+
+### Ray-MMD 和 MMEffect
+
+| 工具 | 作用 |
+|---|---|
+| `mme_state` | 读回特效、自动更新、抗锯齿、坐标轴和地面阴影开关。切到相机槽后能查看附件 |
+| `mme_control` | 设置以上开关，或用 refresh 刷新全部特效 |
+| `mme_prepare` | 从本机安装的特效生成独立副本，返回 profile、数值及范围 |
+| `mme_parameters` | 预演和修改副本内的数字参数，写入前验证 revision 并备份 |
+| `mme_load` | 在已有 MMD 中载入指定副本的附件，切换至相机槽并验证附件名称 |
+| `pmx_ray_materials` | 根据 PMX 材质名匹配预设。预演通过后可一键新建独立 Ray 场景，设置主着色器、逐材质分配和环境光 |
+
+MMEffect 需要在 MMD 中可用。本机适配的目录是 MMD 可执行文件旁的 `ray-mmd-1.5.2`、`mme\Diffusion7`、`mme\AutoLuminous4`。只需安装用到的特效。只对你信任的本地安装使用这些功能。特效和第三方模型不随仓库提供。
+
+1. 调用 `mme_prepare` 时将 effect 设为 ray。保留返回的 profile。若需调整副本，例如修改 SUN_SHADOW_QUALITY、HDR_BLOOM_MODE、SSDO_QUALITY，先用 `mme_parameters` 检查范围，确认后再传 revision 和 apply。Diffusion7 对应 diffusion，支持 Extent、Strength、MIX_TYPE。AutoLuminous4 对应 luminous，支持 AL_Extent、GlarePower、OverExposureRatio。
+2. 用 `pmx_summary` 读取有文件路径的 PMX 2.0。用 pid、revision、profile 调用 `pmx_ray_materials`。检查 plan，必要时用 overrides 指定索引和预设。例如 `[{"index":5,"preset":"amber"}]`。支持 default、skin、hair、metal、cloth、glass、light、amber、blue、white 和 morphLight。名称识别可能有误，请先看预演。
+3. 将预演给出的 path 和其他参数原样传回，增加 `apply: true`。工具在模型旁新建副本，另开 MMD，关闭该测试场景的抗锯齿、坐标轴和地面阴影，载入 ray.x 和模型。environment 默认为 true，使用 Sky Hemisphere 环境光。controller 默认为 false，可选载入 ray_controller.pmx。
+4. 工具通过 MMEffect 导出原始 EMM，匹配模型和 Ray 副本的绝对路径，写入材质后再次导出复核。scene.assignments.verified 是读回的材质数。三个阶段的文件均保存在 local/assignments，便于检查。若要保存工程，请在 MMD 中保存 PMM 和对应 EMM，并保留模型与 local/effects 中引用的副本。
+
+单独载入附件时使用 `mme_load`。若已有场景引用同一特效副本，修改该副本可能影响所有引用窗口。MMEffect 的自动更新和全部刷新都会触发着色器编译。遇到陌生弹窗请先检查 MMD。参数范围和菜单识别针对上面列出的版本，无法确保兼容其他汉化版本、代码页或所有自定义着色器。
+
+运行 `node test/ray.mjs` 可生成原创机械角色、创建独立场景、配置七个材质、写入挥手和相机动作，并分两段导出 5 秒 MP4。测试需要上述 Ray 安装和视频工具。项目只公开生成器、测试和源码，实测文件保留在 local。
 
 ## 本机位置与诊断
 

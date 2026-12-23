@@ -2,7 +2,7 @@ import {z} from 'zod';
 import {promisify} from 'node:util';
 import {execFile} from 'node:child_process';
 import {join,dirname,extname} from 'node:path';
-import {stat,mkdir,writeFile,link,unlink,rmdir,copyFile,constants} from 'node:fs/promises';
+import {stat,writeFile,link,unlink,copyFile,constants} from 'node:fs/promises';
 import {setTimeout as sleep} from 'node:timers/promises';
 import {jobId,start,status,exists} from './jobs.mjs';
 import {choose,desktop} from './ipc.mjs';
@@ -67,16 +67,17 @@ async function publishFile(temp,path){
   await unlink(temp);
 }
 export async function video(a,{id,publish}){
-  const dir=join(dirname(a.path),'mcp-'+id.slice(0,12));
-  await mkdir(dir);
+  // MMD keeps its file dialog's directory open. Use exclusive names in the output directory.
+  const dir=dirname(a.path),prefix='mcp-'+id.slice(0,12)+'-';
+  const list=prefix+'parts.txt';
   const parts=[];
   const total=(a.end-a.start+1)*a.fps/30;
   let frames=0,temp,stream;
   for(let i=a.start;i<=a.end;){
     const state=await desktop({op:'state',pid:a.pid,instance:a.instance});
     if(JSON.stringify(a.slots)!==JSON.stringify(state.slots))throw new Error('MMD 模型列表已改变。');
-    const name='part'+parts.length,avi=join(dir,name+'.avi');
-    await publish({state:'rendering',current:i,frames,total,dir,path:a.path,pid:a.pid});
+    const name=prefix+parts.length,avi=join(dir,name+'.avi');
+    await publish({state:'rendering',current:i,frames,total,temporaryPrefix:join(dir,prefix),path:a.path,pid:a.pid});
     const end=a.mp4?Math.min(i+a.chunkFrames-1,a.end):a.end;
     const info=await desktop({op:'exportAvi',instance:a.instance,pid:a.pid,path:avi,start:i,end,fps:a.fps,segment:a.mp4});
     stream=await waitForAvi(avi,info);
@@ -92,10 +93,10 @@ export async function video(a,{id,publish}){
   }
   if(a.mp4){
     await publish({state:'muxing',frames});
-    temp=join(dir,'result.mp4');
-    await writeFile(join(dir,'list.txt'),parts.map(p=>'file '+p+'\n').join(''),{flag:'wx'});
+    temp=join(dir,prefix+'result.mp4');
+    await writeFile(join(dir,list),parts.map(p=>'file '+p+'\n').join(''),{flag:'wx'});
     const audio=a.audio?['-ss',String(a.start/30),'-i',a.audio,'-map','0:v:0','-map','1:a:0','-c:a','aac','-t',String(total/a.fps)]:['-an'];
-    await ffmpeg(['-f','concat','-safe','1','-i',join(dir,'list.txt'),...audio,'-c:v','copy','-movflags','+faststart',temp]);
+    await ffmpeg(['-f','concat','-safe','1','-i',join(dir,list),...audio,'-c:v','copy','-movflags','+faststart',temp]);
     const streams=await probe(temp);
     stream=verifyStream(picture(streams),total,a.fps);
     if(a.audio&&!streams.some(s=>s.codec_type==='audio'))throw new Error('没有读到音轨。');
@@ -104,8 +105,7 @@ export async function video(a,{id,publish}){
   await publishFile(temp,a.path);
   let retained;
   try{
-    for(const file of a.mp4?[...parts,'list.txt']:[])await unlink(join(dir,file));
-    await rmdir(dir);
-  }catch{retained=dir;}
-  return {frames,stream,segments:parts.length||1,audio:!!a.audio,dir:retained,bytes:(await stat(a.path)).size};
+    for(const file of a.mp4?[...parts,list]:[])await unlink(join(dir,file));
+  }catch{retained=join(dir,prefix);}
+  return {frames,stream,segments:parts.length||1,audio:!!a.audio,temporaryPrefix:retained,bytes:(await stat(a.path)).size};
 }
