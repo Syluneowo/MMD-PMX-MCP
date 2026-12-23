@@ -1,4 +1,5 @@
 import {z} from 'zod';
+import {registerRig} from './rig.mjs';
 import {win32 as path} from 'node:path';
 import {stat, realpath} from 'node:fs/promises';
 import {randomUUID} from 'node:crypto';
@@ -19,7 +20,7 @@ function tool(name,description,fields,run,readOnly=false) {
   const inputSchema=z.toJSONSchema(schema,{target:'draft-7'});
   delete inputSchema.$schema;
   tools.set(name,{spec:{name,description,inputSchema,annotations:{
-    readOnlyHint:readOnly,destructiveHint:!readOnly && ['pmx_edit','pmx_undo','mmd_load'].includes(name),
+    readOnlyHint:readOnly,destructiveHint:!readOnly && !['pmx_open','mmd_open','pmx_select','mmd_seek','mmd_view','vmd_create','pmx_export_copy'].includes(name),
     openWorldHint:false
   }},schema,run});
 }
@@ -48,7 +49,7 @@ async function getState(id) {
 }
 async function checkPmx(id){
   const hello=await pmxCall(id,{op:'ping'});
-  if(hello.pid!==id||!hello.x64 || hello.version!=='1.0.0')throw new Error('PMXEditor 插件版本或实例不匹配。');
+  if(hello.pid!==id||!hello.x64 || !['1.0.0','1.1.0'].includes(hello.version))throw new Error('PMXEditor 插件版本或实例不匹配。');
   return hello;
 }
 async function inspect(app){
@@ -78,7 +79,8 @@ async function launch(app,options){
 }
 async function activePmx({pid:id,...args},op) {
   id=await choose('pmx',id);
-  await checkPmx(id);
+  const hello=await checkPmx(id);
+  if(hello.version==='1.0.0' && ['weights','bind','rigid','physics'].includes(op))throw new Error('此实例仍在使用 1.0 插件，请另开 PMXEditor 实例。');
   return pmxCall(id,{op,...args});
 }
 async function mmdOp(op,{pid:id,...args}){
@@ -157,6 +159,8 @@ tool('pmx_to_mmd','将 PMXEditor 当前模型含未保存改动导出为同目�
  });
 tool('vmd_create','新建线性插值的 VMD 文件。使用 30 fps。模型动作传 modelName 和 bones 或 morphs，四元数顺序 xyzw。相机动作只传 camera，distance 使用 VMD 有符号距离，通常为负数，旋转为 VMD XYZ 角度。两种动作分开写。不会覆盖。',
  {path:dest,...vmdInput},async ({path:p,...options})=>saveVmd(await validatePath(p,['.vmd'],true),options));
+
+registerRig({tool,pid,revision,activePmx});
 
 export async function invoke(name,args) {
   const entry=tools.get(name);

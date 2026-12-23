@@ -19,10 +19,10 @@ using PEPlugin.SDX;
 using Map = System.Collections.Generic.Dictionary<string, object>;
 
 namespace MmdPmx {
- public sealed class CodexPmxBridge : PEPluginClass {
+ public sealed partial class CodexPmxBridge : PEPluginClass {
     public override string Name {get{return "Codex PMX Bridge";}}
     public override string Description {get{return "Local same-user bridge for Codex. No TCP listener.";}}
-    public override string Version {get{return "1.0.0";}}
+    public override string Version {get{return "1.1.0";}}
     public CodexPmxBridge() { m_option=new PEPluginOption(true,false,Name); }
     readonly object sync = new object();
     Control ui;
@@ -151,9 +151,13 @@ namespace MmdPmx {
             var c=m.Morph[i];return new{index=i,name=c.Name,nameEn=c.NameE,kind=c.Kind.ToString(),panel=c.Panel,offsets=c.Offsets.Count};
         case "bodies":
             var d=m.Body[i];return new{index=i,name=d.Name,nameEn=d.NameE,bone=d.Bone==null?-1:m.Bone.IndexOf(d.Bone),
+                linearDamping=d.PositionDamping,angularDamping=d.RotationDamping,restitution=d.Restitution,friction=d.Friction,
+                ignoreGroups=Enumerable.Range(0,16).Where(g=>d.PassGroup[g]).ToArray(),rotation=XYZ(d.Rotation),
                 mass=d.Mass,mode=d.Mode.ToString(),group=d.Group,shape=d.BoxKind.ToString(),size=XYZ(d.BoxSize),position=XYZ(d.Position)};
         case "joints":
-            var j=m.Joint[i];return new{index=i,name=j.Name,nameEn=j.NameE,bodyA=m.Body.IndexOf(j.BodyA),bodyB=m.Body.IndexOf(j.BodyB),kind=j.Kind.ToString(),position=XYZ(j.Position)};
+            var j=m.Joint[i];return new{index=i,name=j.Name,nameEn=j.NameE,bodyA=m.Body.IndexOf(j.BodyA),bodyB=m.Body.IndexOf(j.BodyB),kind=j.Kind.ToString(),position=XYZ(j.Position),
+                minDegrees=XYZ(Scale(j.Limit_AngleLow,180/Math.PI)),maxDegrees=XYZ(Scale(j.Limit_AngleHigh,180/Math.PI)),
+                minMove=XYZ(j.Limit_MoveLow),maxMove=XYZ(j.Limit_MoveHigh),rotationSpring=XYZ(j.SpringConst_Rotate),positionSpring=XYZ(j.SpringConst_Move)};
         case "vertices":
             var v=m.Vertex[i];return new{index=i,position=XYZ(v.Position),normal=XYZ(v.Normal),uv=new[]{v.UV.X,v.UV.Y},
                 weights=new[]{v.Weight1,v.Weight2,v.Weight3,v.Weight4},bones=new[]{v.Bone1,v.Bone2,v.Bone3,v.Bone4}.Select(x=>x==null?-1:m.Bone.IndexOf(x)).ToArray(),
@@ -243,7 +247,13 @@ namespace MmdPmx {
             return new {pid=pid,section=part,revision=rev,total=count,items=rows};
         }
         if(rev!=req.S("revision"))throw new InvalidOperationException("Model changed. Read pmx_summary and review the latest revision.");
+        if(new[]{"bind","weights","rigid","physics"}.Contains(op))return RigEdit(req,m,rev);
         if(op=="export"){
+            string preview=req.S("previewTag");
+            if(preview!=null){
+                Check(System.Text.RegularExpressions.Regex.IsMatch(preview,@"^MCP-[0-9a-f]{10}$"),"Invalid preview tag");
+                m.ModelInfo.ModelName=m.ModelInfo.ModelNameE=preview;
+            }
             string input=req.S("path");
             if(String.IsNullOrEmpty(input) || input.Length>248 || input.Length<8 || !Char.IsLetter(input[0]) || input[1]!=':' || input[2]!='\\'
               || input.IndexOf(':',2)>=0 || !String.Equals(Path.GetExtension(input),".pmx",StringComparison.OrdinalIgnoreCase))

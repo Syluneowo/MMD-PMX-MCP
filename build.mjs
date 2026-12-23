@@ -14,7 +14,8 @@ function compile(name, plugin) {
     ...plugin ? ['/target:library', '/platform:anycpu','/r:System.Drawing.dll','/r:System.Windows.Forms.dll',
       '/r:' + join(sdk,'PEPlugin','PEPlugin.dll'), '/r:' + join(sdk,'SlimDX','x64','SlimDX.dll')]
     : ['/target:exe', '/platform:x64'],
-    '/out:' + join(root,'bin',name + (plugin?'.dll':'.exe')), join(root,'src','Json.cs'), join(root,'src',name + '.cs')];
+    '/out:' + join(root,'bin',name + (plugin?'.dll':'.exe')), join(root,'src','Json.cs'), join(root,'src',name + '.cs'),
+    ...plugin ? [join(root,'src','Rig.cs')] : []];
   execFileSync(join(fx, 'csc.exe'), args, {cwd:root, stdio:'inherit'});
 }
 if (!process.argv.includes('--plugin-only')) compile('Desktop',false);
