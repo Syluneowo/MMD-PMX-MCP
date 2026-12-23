@@ -1,0 +1,18 @@
+# Project source only. Local applications, captures, snapshots and secrets stay out.
+/*
+!/.gitignore
+!/.gitattributes
+!/README.md
+!/CHANGELOG.md
+!/package*.json
+!/settings.example.json
+!/*.mjs
+!/src/
+!/test/
+!/docs/
+/src/*
+!/src/*.cs
+/test/*
+!/test/*.mjs
+/docs/*
+!/docs/*.md

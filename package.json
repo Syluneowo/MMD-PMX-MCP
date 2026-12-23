@@ -1,0 +1,21 @@
+{
+  "name": "mmd-pmx-mcp",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Local MCP for MikuMikuDance and PMXEditor on Windows",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "node build.mjs",
+    "start": "node server.mjs",
+    "test": "node --test test/unit.test.mjs",
+    "test:live": "node test/live.mjs"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.3",
+    "iconv-lite": "0.7.3",
+    "zod": "^4.0.0"
+  }
+}

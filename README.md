@@ -1,0 +1,109 @@
+# MMD 与 PMXEditor 的本地 MCP
+
+服务名为 `mmd_pmx`，适配Windows 上的 MikuMikuDance 十周年汉化版 x64 和 PMXEditor 0.2.5.7 x64。Codex 通过标准输入和输出启动服务。它不监听网络端口，也不需要额外的 API 密钥。
+
+## 安装
+
+准备 Windows 64 位、Node.js 22 以上版本、Codex、MMD 十周年汉化版及 PMXEditor 0.2.5.7 x64。软件、模型、特效、运行库和第三方 SDK 均由使用者自行取得。本项目不附带这些文件。
+
+在仓库目录用 PowerShell 运行以下命令。将 settings.json 中的两个示例路径改为本机实际路径。
+
+```powershell
+Copy-Item -LiteralPath .\settings.example.json -Destination .\settings.json
+notepad .\settings.json
+npm.cmd ci --ignore-scripts
+node build.mjs
+npm.cmd test
+```
+
+保存并关闭 PMXEditor。将 bin 中的 CodexPmxBridge.dll 复制到 PMXEditor 安装目录下的 `_plugin\User`。重新打开 64 位 PMXEditor 即可加载插件。MMD 不用安装插件。注册前检查本机是否已有同名服务，避免覆盖旧配置。
+
+```powershell
+codex mcp add mmd_pmx -- (Get-Command node.exe).Source (Resolve-Path .\server.mjs).Path
+node call.mjs bridge_status
+```
+
+## 直接对 Codex 说
+
+- “用 mmd_pmx 检查两个软件是否在线。没启动的帮我打开。”
+- “读取 PMXEditor 当前模型的材质、骨骼和表情数量，给我看一张 PmxView 预览。”
+- “列出所有材质及贴图名，先告诉我哪几项是头发，先别改。”
+- “把选中材质的透明度改成 0.6，保留 RGB，给我看效果。不要覆盖文件。”
+- “把当前模型另存成一份新 PMX，加载到 MMD，保留原工程里的模型。”
+- “给 MMD 相机做一段 90 帧的推近镜头，从距离 45 到 30。先生成新 VMD，告诉我保存位置，等我同意再载入。”
+
+若某个对话没有显示工具，可新建 Codex 对话。也可直接用本项目的 `call.mjs` 连接同一服务。没有必要为此关闭正在编辑的模型。
+
+## 使用边界
+
+- 启动时请使用两个 64 位程序。PMXEditor 插件随 64 位编辑器自动启动。MMD 通过现有窗口控件和文件拖放工作，无须替换汉化、MMEffect 或显卡 DLL。
+- PMXEditor 设置和数据读取走 PEPlugin 接口。模型名、注释和对话框是外部文本，只用于显示。只加载可信的本地模型和动作。模型数据会作为工具结果返回给 Codex，预览仅在调用时产生。
+- PMXEditor 的修改先进入内存。先读最新的 `revision` 再编辑。若在此期间手动修改了模型，重新读取并复核，不要直接重试。仅当 `undoAvailable` 为真时，才可撤销上次桥接编辑。
+- 导出只新建文件，目标文件夹须已存在。使用原模型目录能保留相对贴图路径。导出到其他目录时需要一并安排贴图。当前工具不复制贴图。
+- `pmx_to_mmd` 会把当前模型快照写入新 PMX，再加载为 MMD 的独立模型。它不替换同名模型，也不会实时同步之后的修改。保存 PMM 后请保留它引用的新 PMX。MMD 添加失败时副本仍可使用。
+- MMD 读数来自可见控件。相机槽为 0。模型槽从 1 开始。播放时帧输入框可能暂时显示起始位置，可停播后定位和复核。缩放、版本或插件改动若改变控件布局，服务可能要求重新确认。
+- VMD、VPD 会影响目标时间线。先确认帧号和目标槽位，再载入。仅模型信息弹窗支持按标识确认或取消，其他弹窗需在 MMD 中处理。投递成功且未能确认的结果标为 `sent_unverified`，应跳转到已知帧核对读数。
+- 临时验证使用的是随 MMD 附带的 AutoLuminous 示例，未测试所有角色、特效、视频导出或其他软件版本。
+
+## 19 个工具
+
+| 工具 | 能做什么 |
+|---|---|
+| `bridge_status` | 查看两个软件的连接、进程 ID 和 MMD 当前场景。多个实例时明确指定 PID |
+| `pmx_open` | 打开 PMXEditor 和可选 PMX、PMD 文件。额外实例须传 newInstance |
+| `pmx_summary` | 读取模型版本、路径、注释、统计、选区及 revision |
+| `pmx_list` | 分页读取材质、骨骼、表情、顶点和权重、刚体、关节。索引从 0 开始 |
+| `pmx_select` | 定位材质、骨骼或顶点 |
+| `pmx_preview` | 获取渲染区的 JPEG 预览 |
+| `pmx_edit` | 修改模型信息、材质颜色与双面和描边开关、骨骼可见性及名称、表情名称 |
+| `pmx_undo` | 仅撤销最近一次符合版本要求的桥接修改 |
+| `pmx_export_copy` | 从内存导出新的 PMX，保留原始路径 |
+| `pmx_to_mmd` | 导出内存副本并添加到 MMD |
+| `mmd_open` | 启动空白 MMD 场景 |
+| `mmd_state` | 读取模型槽位、帧、播放状态、可见相机、光源、骨骼变换和表情值 |
+| `mmd_select` | 切换模型或相机槽位 |
+| `mmd_seek` | 跳帧并核对结果 |
+| `mmd_view` | 切换前后、上下、左右视角，不注册关键帧 |
+| `mmd_playback` | 请求播放或停止并返回实际按钮状态 |
+| `mmd_load` | 向 MMD 投递 PMX、PMD、VMD、VPD、WAV |
+| `mmd_model_prompt` | 按本次模型对话框的标识确认或取消 |
+| `vmd_create` | 写入新的线性插值相机 VMD 或骨骼、表情 VMD。按 30 fps 设计，名称需能用 CP932 表示，骨骼四元数顺序为 xyzw |
+
+## 本机位置与诊断
+
+- 服务入口是仓库根目录下的 server.mjs。请保留项目及 node_modules。程序路径保存在 settings.json。
+- 插件在 `PMXEditor 安装目录下的 _plugin\User\CodexPmxBridge.dll`。它使用仅限本机当前用户的命名管道，执行操作时切回编辑器 UI 线程。编辑器退出后管道释放。
+- 诊断可在本目录运行以下命令。读取状态不会自动启动两个软件。
+
+```powershell
+codex mcp get mmd_pmx --json
+node call.mjs bridge_status
+node call.mjs pmx_summary
+node call.mjs mmd_state
+node call.mjs --list
+node test/codex.mjs
+```
+
+`node test/codex.mjs` 通过本机 Codex App Server 建立临时会话并发现工具，不发起模型生成请求。一次只连接一个目标实例。PMXEditor 首次连接失败时，先确认是 x64，插件存在，且编辑器没有被对话框阻塞。只有在插件刚替换而软件已打开时，才需要保存并重开 PMXEditor。程序与 Codex 使用同一桌面和权限级别。
+
+## 维护与停用
+
+本目录可用 Node.js 22 以上版本、Windows .NET Framework 4.x 编译器及随编辑器提供的 PEPlugin 和 SlimDX 重建。
+
+```powershell
+npm.cmd ci --ignore-scripts
+node build.mjs
+npm.cmd test
+```
+
+编译结果在 bin 里。仅在更换插件时，保存并退出 PMXEditor，再将编译好的 CodexPmxBridge.dll 复制到上文的 User 文件夹。模型交接实测请用 `npm.cmd run test:live`，它会启动新的测试实例，在 local 下创建模型副本和测试报告，保留测试窗口以供检查。
+
+停用服务可执行 `codex mcp remove mmd_pmx`。若还要卸载编辑器插件，保存并关闭 PMXEditor 后，将 CodexPmxBridge.dll 移出 _plugin 文件夹即可。无需改动 MMD 本体。重新注册可执行下方命令。
+
+```powershell
+codex mcp add mmd_pmx -- (Get-Command node.exe).Source (Resolve-Path .\server.mjs).Path
+```
+
+## 接口资料
+
+[Codex MCP 配置](https://developers.openai.com/codex/mcp/) · [Codex App Server](https://developers.openai.com/codex/app-server/) · [Windows 文件拖放](https://learn.microsoft.com/en-us/windows/win32/shell/wm-dropfiles) · [VMD 文件结构](https://mmdplay.uk/en/guide/vmd-format) · 编辑器本地接口说明 `PmxEditor\Lib\PEPlugin\doc`。
