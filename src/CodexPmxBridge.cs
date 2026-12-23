@@ -22,7 +22,7 @@ namespace MmdPmx {
  public sealed partial class CodexPmxBridge : PEPluginClass {
     public override string Name {get{return "Codex PMX Bridge";}}
     public override string Description {get{return "Local same-user bridge for Codex. No TCP listener.";}}
-    public override string Version {get{return "1.1.0";}}
+    public override string Version {get{return "1.1.1";}}
     public CodexPmxBridge() { m_option=new PEPluginOption(true,false,Name); }
     readonly object sync = new object();
     Control ui;
@@ -250,6 +250,10 @@ namespace MmdPmx {
         if(new[]{"bind","weights","rigid","physics"}.Contains(op))return RigEdit(req,m,rev);
         if(op=="export"){
             string preview=req.S("previewTag");
+            if(preview!=null || req.Flag("mmdCompatible")){
+                Check(Math.Abs(m.Header.Version-2.0)<0.001,"MMD requires PMX 2.0. Converting a 2.1 model could drop features.");
+                m.Header.StringEncode=0;
+            }
             if(preview!=null){
                 Check(System.Text.RegularExpressions.Regex.IsMatch(preview,@"^MCP-[0-9a-f]{10}$"),"Invalid preview tag");
                 m.ModelInfo.ModelName=m.ModelInfo.ModelNameE=preview;

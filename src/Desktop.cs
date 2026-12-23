@@ -55,13 +55,13 @@ namespace MmdPmx {
     static string Class(H h) { var b=new StringBuilder(256); GetClassName(h,b,256);return b.ToString(); }
     static string Title(H h) { var b=new StringBuilder(512); GetWindowText(h,b,512);return b.ToString(); }
     static long Send(H h,uint m,int w,int l) {
-        H r; if(SendMessageTimeout(h,m,new H(w),new H(l),0x23,500,out r)==H.Zero)
+        H r; if(SendMessageTimeout(h,m,new H(w),new H(l),0x23,2500,out r)==H.Zero)
             throw new TimeoutException("MMD did not respond; check the application before retrying");
         return r.ToInt64();
     }
     static string Text(H h, uint msg=13, int index=0) {
         var b=new StringBuilder(1024); H n;
-        if(SendMessageTimeout(h,msg,new H(msg==13 ? b.Capacity : index),b,0x23,450,out n)==H.Zero)
+        if(SendMessageTimeout(h,msg,new H(msg==13 ? b.Capacity : index),b,0x23,2500,out n)==H.Zero)
             throw new TimeoutException("MMD control unresponsive");
         return b.ToString();
     }
@@ -167,7 +167,7 @@ namespace MmdPmx {
         int selected=models==H.Zero?-1:(int)Send(models,0x147,0,0);
         int frame;
         string button=Field(main,408,"Button");
-        return new {pid=pid, title=Title(main),enabled=IsWindowEnabled(main),dialogs=dialogs,
+        return new {pid=pid,instance=pid+"-"+main.ToInt64()+"-"+Process.GetProcessById(pid).StartTime.ToUniversalTime().Ticks, title=Title(main),enabled=IsWindowEnabled(main),dialogs=dialogs,
             frame=Int32.TryParse(Field(main,417),out frame)?(int?)frame:null,
             slots=labels,selectedSlot=selected,selectedName=Field(main,436,"ComboBox"),displayedMorphs=morphs,
             displayedBoneTransform=selected<=0?null:new {translation=new[]{Field(main,544),Field(main,545),Field(main,546)},
@@ -182,7 +182,12 @@ namespace MmdPmx {
         H main=MainWindow(pid);
         if(main==H.Zero)throw new InvalidOperationException("MMD window not ready");
         string op=req.S("op");
+        if(req.ContainsKey("instance") && req.S("instance")!=pid+"-"+main.ToInt64()+"-"+p.StartTime.ToUniversalTime().Ticks)
+            throw new InvalidOperationException("MMD instance changed.");
         if(op=="state")return State(pid,main);
+
+        // Only a new destination can be handed to the AVI dialog.
+        if(op=="exportAvi")return StartAvi(pid,main,req);
         if(op=="modelPrompt") {
             H[] open=Prompts(pid,main);
             string token=req.S("token","");
@@ -202,6 +207,7 @@ namespace MmdPmx {
         if(req.ContainsKey("expectedSlot") && Send(Item(main,436,"ComboBox"),0x147,0,0)!=req.N("expectedSlot"))
             throw new InvalidOperationException("The active MMD slot changed; read mmd_state again.");
         switch(op) {
+        case "retire":Retire(pid,main,req);break;
         case "seek":
             int f=req.N("frame");
             if(f<0 || f>999999)throw new ArgumentException("Invalid frame");

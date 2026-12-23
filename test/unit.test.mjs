@@ -10,6 +10,29 @@ import iconv from 'iconv-lite';
 import {z} from 'zod';
 import {vmdInput,makeVmd} from '../vmd.mjs';
 
+import {checkScene} from '../sync.mjs';
+import {verifyStream} from '../video.mjs';
+test('preview can only retire its own slot on the original instance',()=>{
+  const s={slots:['camera','MCP-1234567890'],instance:'one',accessories:[]};
+  checkScene(s,'one',s.slots[1]);
+  assert.throws(()=>checkScene(s,'two',s.slots[1]));
+  assert.throws(()=>checkScene(s,'one','MCP-1234567891'));
+  assert.throws(()=>checkScene({...s,slots:[...s.slots,'user model']},'one',s.slots[1]));
+});
+test('video stream verification checks count and fractional rate',()=>{
+  const s={width:1920,height:900,codec_name:'rawvideo',nb_frames:'10',r_frame_rate:'5000000/83333'};
+  assert.equal(verifyStream(s,10,60).frames,10);
+  assert.throws(()=>verifyStream(s,9,60));
+  assert.throws(()=>verifyStream(s,10,30));
+  assert.throws(()=>verifyStream(undefined,10,60));
+});
+test('jobs reject paths and unknown frame rates before dispatch',async()=>{
+  await assert.rejects(invoke('pmx_sync_stop',{jobId:'../not-an-id'}));
+  await assert.rejects(invoke('mmd_video_status',{jobId:'../not-an-id'}));
+  await assert.rejects(invoke('mmd_export_video',{path:'C:\\file.mp4',start:10,end:3}));
+  await assert.rejects(invoke('mmd_export_video',{path:'C:\\file.mp4',end:3,fps:20}));
+});
+
 const make=args=>makeVmd(z.strictObject(vmdInput).parse(args));
 const root=fileURLToPath(new URL('../',import.meta.url));
 const key={frame:0,target:[0,12,0],distance:-35,rotationDegrees:[0,30,0],fov:42};
