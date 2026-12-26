@@ -12,6 +12,7 @@
 !/docs/
 /src/*
 !/src/*.cs
+!/src/CollisionReport.html
 /test/*
 !/test/*.mjs
 /docs/*

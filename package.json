@@ -1,6 +1,6 @@
 {
   "name": "mmd-pmx-mcp",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "private": true,
   "type": "module",
   "description": "Local MCP for MikuMikuDance and PMXEditor on Windows",
@@ -10,13 +10,16 @@
   "scripts": {
     "build": "node build.mjs",
     "start": "node server.mjs",
-    "test": "node --test test/unit.test.mjs test/model.test.mjs",
+    "test": "node --test test/unit.test.mjs test/model.test.mjs test/collision.test.mjs",
+    "test:collision": "node test/collision-live.mjs",
     "test:model": "node test/model-live.mjs",
     "test:live": "node test/live.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.3",
+    "ammojs-typed": "1.1.0",
     "iconv-lite": "0.7.3",
+    "three": "0.188.0",
     "zod": "^4.0.0"
   }
 }

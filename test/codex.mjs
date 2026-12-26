@@ -68,6 +68,17 @@ try{
       assert.deepEqual(audit.counts,data.counts);
       report.pmx.audit={geometryErrors:audit.geometry.errors,textureIssues:audit.textures.matched};
     }
+    if(process.env.PMX_PID && process.env.PMX_COLLISION_CHECK==='1'){
+      assert(['Courier','BundleTest'].includes(data.name) && data.counts.vertices===88000);
+      const source={pid:pmx[0].pid,revision:data.revision,limit:1};
+      const scan=await call('pmx_detect_clipping',{...source,materials:[2],against:[3]});
+      const sim=await call('pmx_simulate_collisions',{...source,frames:20,colliderMaterials:[3],
+        probes:[{position:[0,23,0],size:[0.6,0,0]}]});
+      assert.equal(scan.source.revision,data.revision);
+      assert.equal(sim.source.revision,data.revision);
+      assert(scan.crossing>0 && sim.contacts.some(c=>c.a===-2));
+      report.pmx.collision={crossings:scan.crossing,firstContact:sim.firstContact};
+    }
     if(process.env.RAY_PROFILE){
       const preview=await call('pmx_ray_materials',{pid:pmx[0].pid,revision:data.revision,profile:process.env.RAY_PROFILE});
       assert(!preview.applied);

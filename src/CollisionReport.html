@@ -1,0 +1,272 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none';script-src 'unsafe-inline' data:;style-src 'unsafe-inline';img-src data:;base-uri 'none';form-action 'none'">
+<title>PMX · 3D 检查报告</title>
+<!-- @@LICENSE@@ -->
+<style>
+*{box-sizing:border-box} [hidden]{display:none!important}
+:root{color-scheme:dark;--bg:#11171e;--panel:#182029;--rule:#303b48;--muted:#a6b3c0;--ink:#ecf2f4;--mint:#6ee2c7;--hot:#ff9371}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.55 "Segoe UI","Microsoft YaHei",sans-serif;display:grid;grid-template-rows:auto 1fr;height:100dvh;overflow:hidden}
+header,.tools,.playback,.key,.identity,.metric,.pair{display:flex;align-items:center;gap:12px}
+header{justify-content:space-between;padding:15px 24px;border-bottom:1px solid var(--rule);background:#141b22}
+.identity{min-width:0} h1{white-space:nowrap;font-size:18px;letter-spacing:.04em;font-weight:600;margin:0}
+.mark{color:var(--mint);font:700 17px ui-monospace,Consolas,monospace;letter-spacing:.06em;border-right:1px solid var(--rule);padding-right:14px}
+#name,.pair span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#name{color:var(--muted);max-width:36vw}
+main{display:grid;grid-template-columns:minmax(0,1fr) 318px;min-height:0}
+#stage{position:relative;display:grid;grid-template-rows:1fr auto;min-height:0;min-width:0}
+#viewport{position:relative;min-height:0;background:radial-gradient(ellipse at 50% 46%,#2b3a4b 0%,#151d26 75%);overflow:hidden}
+canvas{display:block;position:absolute;inset:0;cursor:grab;touch-action:none}canvas:active{cursor:grabbing}
+.tools,.key{position:absolute;z-index:1;left:20px;top:18px;gap:7px;flex-wrap:wrap}
+.key{top:auto;bottom:16px;gap:8px;color:#cad5df;font-size:12px;text-shadow:0 1px 3px #111}
+.key i{display:block;background:var(--hot);width:18px;height:3px;border-radius:3px}
+.key span{margin-left:12px;color:var(--muted)}
+button{font:inherit;border-radius:6px;background:#202c38;color:var(--ink);border:1px solid #405060;padding:6px 12px;cursor:pointer}
+button:hover,button[aria-pressed=true]{background:#273e42;border-color:var(--mint);color:var(--mint)}
+button:focus-visible,input:focus-visible{outline:2px solid var(--mint);outline-offset:2px}
+aside{border-left:1px solid var(--rule);background:var(--panel);min-height:0;display:flex;flex-direction:column}
+.overview{padding:24px 20px 18px;border-bottom:1px solid var(--rule)}
+.metric{justify-content:space-between;color:var(--muted);font-size:13px;padding:4px 0}
+strong,.metric b,.pair b,output{font-family:Consolas,monospace;font-variant-numeric:tabular-nums}
+strong{font-size:36px;color:var(--hot);font-weight:500;display:block;line-height:1.25;margin-bottom:12px}
+.metric b{font-size:15px;font-weight:500;color:var(--ink)}
+.caption{color:var(--muted);font-size:13px}
+h2{font-size:14px;font-weight:600;margin:16px 20px 10px}
+#pairs{padding:0 12px 14px;overflow-y:auto;min-height:0;scrollbar-color:#62717d transparent}
+.pair{width:100%;background:none;justify-content:space-between;border:1px solid transparent;text-align:left;padding:9px 8px;font-size:13px;gap:6px}
+.pair b{color:var(--hot);white-space:nowrap}.pair+button{border-top-color:#263542}
+#note{margin:auto 0 0;color:var(--muted);font-size:12px;line-height:1.7;padding:16px 20px;border-top:1px solid var(--rule);max-height:26%;overflow:auto}
+.playback{padding:15px 18px;border-top:1px solid var(--rule);gap:9px}.playback button{padding:6px 10px}
+#play{color:#112621;background:var(--mint);border-color:var(--mint);font-weight:600}
+input{accent-color:var(--mint);min-width:40px;flex:1;cursor:pointer}output{min-width:78px;text-align:right}
+#error{position:absolute;z-index:2;top:40%;left:10%;width:80%;text-align:center;color:var(--hot)}
+@media (max-width:800px),(max-aspect-ratio:4/5){
+  main{grid-template-columns:1fr;grid-template-rows:minmax(320px,62%) 1fr}
+  aside{border-left:none;border-top:1px solid var(--rule);overflow:auto;display:block}
+  .overview{display:flex;gap:14px 24px;flex-wrap:wrap;align-items:center;padding:14px 18px}
+  strong{font-size:25px;margin:0}.metric{gap:8px}#note{max-height:none}.key span{display:none}
+  header{padding:12px}.tools{top:12px;left:12px}.playback{gap:5px;padding:8px}
+}
+</style>
+<header><div class="identity"><span class="mark">PMX</span><h1 id="title">3D 检查报告</h1></div><span id="name"></span></header>
+<main>
+<section id="stage">
+  <div id="viewport">
+    <div id="error">正在读取本地数据。如长时间未显示，请使用支持 WebGL 2 的桌面浏览器打开。</div>
+    <div class="tools"><button id="reset">全景</button><button id="front">正面</button><button id="side">侧面</button><button id="ghost" aria-pressed="false">透视网格</button></div>
+    <div class="key"><i></i><b id="legend"></b><span>拖动旋转 · 右键平移 · 滚轮缩放</span></div>
+  </div>
+  <div class="playback" hidden>
+    <button id="play">播放</button><button id="prev" aria-label="上一帧">‹</button><button id="next" aria-label="下一帧">›</button>
+    <input id="time" type="range" min="0" value="0" aria-label="当前帧"><output id="frame"></output>
+  </div>
+</section>
+<aside><div class="overview" id="stats"></div><h2 id="heading"></h2><div id="pairs"></div><p id="note"></p></aside>
+</main>
+<script type="importmap">@@MODULES@@</script>
+<script id="data" type="application/json">@@PAYLOAD@@</script>
+<script type="module">
+import * as T from 'three';
+const $=id=>document.getElementById(id);
+const data=JSON.parse($('data').textContent),r=data.summary,sim=data.kind==='simulation',view=$('viewport');
+const fmt=n=>n.toLocaleString('en-US',{maximumFractionDigits:5});
+function element(parent,tag,text,cls){
+  const el=document.createElement(tag);
+  if(cls)el.className=cls;
+  el.textContent=text;parent.appendChild(el);return el;
+}
+function metric(label,value){
+  const el=element($('stats'),'div',label,'metric');element(el,'b',fmt(value));
+}
+function decode(s,type=Float32Array){
+  const raw=atob(s),buf=new Uint8Array(raw.length);
+  for(let i=0;i<raw.length;i++)buf[i]=raw.charCodeAt(i);
+  return new type(buf.buffer);
+}
+$('title').textContent=sim?'刚体碰撞回放':'网格穿模检查';
+$('name').textContent=data.name;
+$('legend').textContent=sim?'当前帧接触点':'三角面交线';
+element($('stats'),'div',sim?'发生接触的帧数':'交叉三角面片对','caption');
+element($('stats'),'strong',fmt(sim?r.contactFrames:r.crossing));
+if(sim){
+  metric('动态刚体',r.dynamic);metric('有效关节',r.constraints);
+  metric('最大穿透深度',r.maxPenetration);metric('峰值冲量',r.peakImpulse);
+  $('heading').textContent='接触对象 · 点击跳到首次接触帧';
+  $('note').textContent='30 fps · 每帧 '+r.substeps+' 个子步。刚体按模拟姿态回放，碰撞网格保持静止。每帧最多显示 128 个接触点。'+r.warnings.join(' ');
+}else{
+  metric('检查三角面',r.triangles);metric('涉及材质对',r.affectedPairs);
+  if(r.includeCoplanar)metric('共面重叠',r.coplanar);
+  metric('跳过退化面',r.degenerate);
+  $('heading').textContent='材质对 · 点击单独查看';
+  $('note').textContent='列表按交叉面片对数量排序，最多显示 100 组。交叉和共面重叠分别计数。模型部件可能有意嵌合，请结合造型检查。'+(r.omittedSegments?' 已省略 '+fmt(r.omittedSegments)+' 段交线。':'');
+}
+const scene=new T.Scene(),root=new T.Group(),camera=new T.PerspectiveCamera(36,1,0.01,5000);
+scene.add(root);root.scale.z=-1;
+const renderer=new T.WebGLRenderer({alpha:true,antialias:true});
+renderer.setPixelRatio(Math.min(2,devicePixelRatio));view.appendChild(renderer.domElement);
+scene.add(new T.HemisphereLight(0xe4f2ff,0x8293b0,1.7));
+const sun=new T.DirectionalLight(0xffefd9,2.25);sun.position.set(5,12,8);scene.add(sun);
+const rim=new T.DirectionalLight(0x8edffd,2.4);rim.position.set(-6,3,-6);scene.add(rim);
+const points=decode(data.mesh.points),faces=decode(data.mesh.faces,Uint32Array),meshes=[];
+const shared=new T.BufferGeometry();
+shared.setAttribute('position',new T.BufferAttribute(points,3));
+shared.setIndex(new T.BufferAttribute(faces,1));
+shared.computeVertexNormals();shared.computeBoundingSphere();
+let offset=0;
+for(const part of data.mesh.parts){
+  const geo=new T.BufferGeometry(),size=3*part.count;
+  geo.setAttribute('position',shared.attributes.position);
+  geo.setAttribute('normal',shared.attributes.normal);
+  geo.boundingSphere=shared.boundingSphere;
+  geo.setIndex(new T.BufferAttribute(faces.subarray(offset,offset+size),1));offset+=size;
+  const color=new T.Color(...part.color).lerp(new T.Color(0x7a91a9),sim?0.47:0.28);
+  const mesh=new T.Mesh(geo,new T.MeshStandardMaterial({side:T.DoubleSide,color,roughness:.72}));
+  mesh.userData.index=part.index;meshes.push(mesh);root.add(mesh);
+}
+const bounds=new T.Box3();
+const bodyMeshes=[],poses=sim?decode(data.poses):null;
+let lines,markers;
+if(sim){
+  data.bodies.forEach((b,i)=>{
+    const [x,y,z]=b.size;
+    const geometry=b.shape===0?new T.SphereGeometry(x,32,20):b.shape===1?new T.BoxGeometry(2*x,2*y,2*z):new T.CapsuleGeometry(x,y,8,20);
+    const color=!b.mode||!b.mass?0x889aad:[0x46d9ba,0xfcca69,0x87aaff][i%3];
+    const obj=new T.Mesh(geometry,new T.MeshStandardMaterial({color,roughness:.42,metalness:.14}));
+    if(b.shape===1)obj.add(new T.LineSegments(new T.EdgesGeometry(geometry),new T.LineBasicMaterial({color:0xffefc4})));
+    bodyMeshes.push(obj);root.add(obj);
+  });
+  const geom=new T.BufferGeometry();
+  geom.setAttribute('position',new T.BufferAttribute(new Float32Array(128*3),3));
+  markers=new T.Points(geom,new T.PointsMaterial({size:8,sizeAttenuation:false,color:0xff684c,depthTest:false,transparent:true}));
+  markers.renderOrder=5;markers.frustumCulled=false;root.add(markers);
+}else{
+  const geo=new T.BufferGeometry();
+  geo.setAttribute('position',new T.BufferAttribute(decode(data.segments),3));
+  lines=new T.LineSegments(geo,new T.LineBasicMaterial({color:0xff683b,depthTest:false,transparent:true}));
+  lines.frustumCulled=false;lines.renderOrder=5;root.add(lines);
+}
+let frame=0,playing=false,epoch=0,active=null;
+function setFrame(value){
+  if(!sim)return;
+  frame=Math.max(0,Math.min(r.frames,value));
+  $('time').value=frame;$('frame').textContent=frame+' / '+r.frames;
+  bodyMeshes.forEach((obj,i)=>{
+    const p=7*(frame*bodyMeshes.length+i);
+    obj.position.fromArray(poses,p);obj.quaternion.fromArray(poses,p+3);
+  });
+  const pos=markers.geometry.attributes.position;
+  pos.array.set(data.marks[frame]);pos.needsUpdate=true;markers.geometry.setDrawRange(0,data.marks[frame].length/3);
+  invalidate();
+}
+let yaw=.37,pitch=.13,distance=1,base=1,pending=false;
+const center=new T.Vector3();
+function fit(){
+  bounds.makeEmpty();
+  for(const obj of meshes)if(obj.visible){
+    const attr=obj.geometry.attributes.position,ind=obj.geometry.index.array,v=new T.Vector3();
+    for(const i of ind)bounds.expandByPoint(v.fromBufferAttribute(attr,i));
+  }
+  if(sim){
+    for(let p=0;p<poses.length;p+=7){
+      const {shape,size:[x,y,z]}=data.bodies[(p/7)%bodyMeshes.length];
+      const radius=shape===0?x:shape===1?Math.hypot(x,y,z):x+y/2;
+      const v=new T.Vector3().fromArray(poses,p);
+      bounds.expandByPoint(v.clone().addScalar(radius));bounds.expandByPoint(v.addScalar(-radius));
+    }
+  }
+  bounds.getCenter(center);center.z*=-1;
+  const size=bounds.getSize(new T.Vector3());
+  base=Math.max(.01,size.x,size.y,size.z);
+  distance=1.18*Math.max(size.y+size.z*.2,(size.x+size.z*.4)/camera.aspect,base*.4)/(2*Math.tan(Math.PI/10))+size.z*.6;
+  camera.near=base*.0005;camera.far=base*250;camera.updateProjectionMatrix();invalidate();
+}
+function resize(){
+  const w=view.clientWidth,h=view.clientHeight;
+  renderer.setSize(w,h);camera.aspect=w/h;fit();
+}
+function invalidate(){if(!pending){pending=true;requestAnimationFrame(render);}}
+function render(now){
+  if(playing){
+    const next=Math.floor((now-epoch)*.03);
+    setFrame(next);
+    if(next>=r.frames)pause();
+  }
+  camera.position.set(Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch),Math.cos(yaw)*Math.cos(pitch)).multiplyScalar(distance).add(center);
+  camera.lookAt(center);renderer.render(scene,camera);pending=false;
+  if(playing)invalidate();
+}
+function pause(){playing=false;$('play').textContent='播放';}
+function select(item,button){
+  if(active)active.setAttribute('aria-pressed','false');
+  active=button;
+  if(active)active.setAttribute('aria-pressed','true');
+  if(sim){pause();setFrame(item?.firstFrame??0);}
+  else{
+    for(const m of meshes)m.visible=!item||[item.a,item.b].includes(m.userData.index);
+    const range=item?data.ranges[item.a+'/'+item.b]:[0,Infinity];
+    lines.geometry.setDrawRange(...range);fit();
+  }
+  invalidate();
+}
+const rows=sim?r.contacts:r.pairs;
+if(!rows.length)element($('pairs'),'div',sim?'未记录到接触':'未发现相交面片','caption');
+for(const row of rows){
+  const button=element($('pairs'),'button','','pair');
+  const label=(i,name)=>i===-1?'地面':i===-2?'碰撞网格':'#'+i+' '+name;
+  const title=label(row.a,row.nameA)+' × '+label(row.b,row.nameB);
+  button.title=title;button.setAttribute('aria-pressed','false');
+  element(button,'span',title);
+  element(button,'b',sim?'F '+row.firstFrame:fmt(row.crossing)+(row.coplanar?' + '+fmt(row.coplanar):''));
+  button.onclick=()=>active===button&&!sim?select(null,null):select(row,button);
+}
+$('reset').onclick=()=>{yaw=.37;pitch=.13;select(null,null);fit();};
+$('front').onclick=()=>{yaw=0;pitch=0;fit();};
+$('side').onclick=()=>{yaw=Math.PI/2;pitch=0;fit();};
+$('ghost').hidden=!meshes.length;
+$('ghost').onclick=()=>{
+  const transparent=$('ghost').getAttribute('aria-pressed')!=='true';
+  $('ghost').setAttribute('aria-pressed',String(transparent));
+  for(const obj of meshes)Object.assign(obj.material,{transparent,opacity:transparent ? .23 : 1,depthWrite:!transparent,needsUpdate:true});
+  invalidate();
+};
+if(sim){
+  document.querySelector('.playback').hidden=false;
+  $('time').max=r.frames;
+  $('time').oninput=()=>{pause();setFrame(+$('time').value);};
+  $('play').onclick=()=>{
+    if(playing){pause();return;}
+    if(frame===r.frames)setFrame(0);
+    playing=true;epoch=performance.now()-frame*1000/30;$('play').textContent='暂停';invalidate();
+  };
+  $('prev').onclick=()=>{pause();setFrame(frame-1);};
+  $('next').onclick=()=>{pause();setFrame(frame+1);};
+  setFrame(0);
+}
+const canvas=renderer.domElement;
+canvas.oncontextmenu=e=>e.preventDefault();
+canvas.onpointerdown=e=>canvas.setPointerCapture(e.pointerId);
+canvas.onpointermove=e=>{
+  if(!canvas.hasPointerCapture(e.pointerId))return;
+  if(e.buttons===2){
+    const scale=distance*.65/canvas.clientHeight;
+    center.addScaledVector(new T.Vector3().setFromMatrixColumn(camera.matrixWorld,0),-e.movementX*scale);
+    center.addScaledVector(new T.Vector3().setFromMatrixColumn(camera.matrixWorld,1),e.movementY*scale);
+  }else{
+    yaw-=e.movementX*.008;pitch=Math.max(-1.56,Math.min(1.56,pitch+e.movementY*.008));
+  }
+  invalidate();
+};
+canvas.onwheel=e=>{
+  e.preventDefault();distance=Math.max(base*.015,Math.min(100*base,distance*Math.exp(.001*e.deltaY)));invalidate();
+};
+resize();
+if(sim&&data.floorY!==undefined){
+  const grid=new T.GridHelper(base*2,32,0x647387,0x384b5b);
+  grid.position.set(center.x,data.floorY,center.z);scene.add(grid);
+}
+new ResizeObserver(resize).observe(view);
+$('error').hidden=true;
+</script>
+</html>

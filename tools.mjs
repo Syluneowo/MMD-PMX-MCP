@@ -5,6 +5,7 @@ import {registerVideo} from './video.mjs';
 import {registerEffects} from './effects.mjs';
 import {registerRay} from './ray.mjs';
 import {registerModel} from './model.mjs';
+import {registerCollisions} from './collisions.mjs';
 import {win32 as path} from 'node:path';
 import {validatePath} from './paths.mjs';
 import {randomUUID} from 'node:crypto';
@@ -26,7 +27,7 @@ function tool(name,description,fields,run,readOnly=false) {
   const inputSchema=z.toJSONSchema(schema,{target:'draft-7',io:'input'});
   delete inputSchema.$schema;
   tools.set(name,{spec:{name,description,inputSchema,annotations:{
-    readOnlyHint:readOnly,destructiveHint:!readOnly && !['pmx_open','mmd_open','pmx_select','mmd_seek','mmd_view','vmd_create','pmx_export_copy','pmx_export_bundle'].includes(name),
+    readOnlyHint:readOnly,destructiveHint:!readOnly && !['pmx_open','mmd_open','pmx_select','mmd_seek','mmd_view','vmd_create','pmx_export_copy','pmx_export_bundle','pmx_detect_clipping','pmx_simulate_collisions'].includes(name),
     openWorldHint:false
   }},schema,run});
 }
@@ -163,6 +164,7 @@ tool('vmd_create','新建线性插值的 VMD 文件。使用 30 fps。模型动�
  {path:dest,...vmdInput},async ({path:p,...options})=>saveVmd(await validatePath(p,['.vmd'],true),options));
 
 registerModel({tool,pid,revision,activePmx});
+registerCollisions({tool,pid,revision,file,dest,activePmx});
 registerRig({tool,pid,revision,activePmx});
 registerSync({tool,pid,revision,checkPmx});
 registerVideo({tool,pid,dest,file,validatePath,getState});
