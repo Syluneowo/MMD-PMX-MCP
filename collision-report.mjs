@@ -35,7 +35,11 @@ export async function report(model,kind,data,options){
   ]);
   const modules={'three-core':uri(core),three:uri(webgl.replaceAll("'./three.core.js'","'three-core'"))};
   const payload={kind,name:model.name,summary:data.result,mesh:packMesh(model,data.visible)};
-  if(kind==='clipping'){
+  if(data.sequence){
+    for(const key of ['sequence','previous'])if(data[key])
+      payload[key]={...data[key],coords:encode(data[key].coords)};
+    payload.floorY=options.floorY;
+  }else if(kind==='clipping'){
     payload.segments=encode(Float32Array.from(data.lines));payload.ranges=data.ranges;
   }else{
     payload.poses=encode(data.poses);payload.bodies=data.bodies;payload.marks=data.marks;

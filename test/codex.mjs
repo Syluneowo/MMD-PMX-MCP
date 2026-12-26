@@ -2,11 +2,12 @@
 // No inference request is sent. The temporary thread holds a tool connection.
 import {spawn} from 'node:child_process';
 import {createInterface} from 'node:readline';
-import {writeFile,mkdir} from 'node:fs/promises';
+import {writeFile,mkdir,mkdtemp} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
 import {join} from 'node:path';
 import assert from 'node:assert/strict';
 import {tools} from '../tools.mjs';
+import {garment} from './garment.mjs';
 const root=fileURLToPath(new URL('../',import.meta.url));
 const proc=spawn('codex.exe',['app-server','--listen','stdio://'],{cwd:root,stdio:['pipe','pipe','ignore'],windowsHide:true});
 const outstanding=new Map();
@@ -54,6 +55,19 @@ try{
   if(process.env.MMD_PID)assert.equal(mmd.length,1,'Specified MMD instance unavailable');
   if(process.env.PMX_PID)assert.equal(pmx.length,1,'Specified PMXEditor instance unavailable');
   const report={checkedAt:new Date().toISOString(),server:name,tools:names,connected:{mmd:mmd.length,pmx:pmx.length}};
+  if(process.env.PMX_MOTION_CHECK==='1'){
+    const {pmx,vmd}=garment();
+    await mkdir(join(root,'local'),{recursive:true});
+    const dir=await mkdtemp(join(root,'local','codex-motion-'));
+    const input={path:join(dir,'Swatch.pmx'),motionPath:join(dir,'Swatch.vmd'),materials:[1,2],against:[0],limit:1};
+    await writeFile(input.path,pmx);await writeFile(input.motionPath,vmd);
+    const scan=await call('pmx_detect_motion_clipping',input);
+    const repair=await call('pmx_repair_clipping',{...input,maxDisplacement:.8,margin:.05});
+    const cloth=await call('pmx_simulate_cloth',{...input,substeps:8,iterations:12,stretchCompliance:0,wind:[6,0,-2]});
+    assert.equal(scan.affectedFrames,35);assert.equal(repair.before.total,scan.total);
+    assert(repair.fullyCleared&&!repair.applied);assert(cloth.contactFrames>0&&!cloth.affectedFrames);
+    report.motion={frames:scan.frames,crossings:scan.total,remaining:repair.total,contactFrames:cloth.contactFrames};
+  }
   if(mmd.length===1){
     const data=await call('mmd_state',{pid:mmd[0].pid});
     const effects=await call('mme_state',{pid:mmd[0].pid});

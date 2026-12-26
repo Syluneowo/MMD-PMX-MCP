@@ -80,7 +80,7 @@ function overlap(a,i,b,j,eps){
   for(let k=0;k<3;k++)if(a[i+k]>b[j+k+3]+eps || b[j+k]>a[i+k+3]+eps)return false;
   return true;
 }
-function tree(ids,boxes){
+export function tree(ids,boxes){
   function node(start,end){
     const box=[Infinity,Infinity,Infinity,-Infinity,-Infinity,-Infinity];
     for(let i=start;i<end;i++){
@@ -101,6 +101,26 @@ function tree(ids,boxes){
     return result;
   }
   return node(0,ids.length);
+}
+
+export function refit(node,boxes){
+  const {box,left,right,ids,start,end}=node;
+  if(left){
+    refit(left,boxes);refit(right,boxes);
+    for(let j=0;j<3;j++){
+      box[j]=Math.min(left.box[j],right.box[j]);
+      box[j+3]=Math.max(left.box[j+3],right.box[j+3]);
+    }
+  }else{
+    for(let k=0;k<3;k++){
+      let lo=Infinity,hi=-Infinity;
+      for(let i=start;i<end;i++){
+        const p=6*ids[i]+k;
+        lo=Math.min(lo,boxes[p]);hi=Math.max(hi,boxes[p+3]);
+      }
+      box[k]=lo;box[k+3]=hi;
+    }
+  }
 }
 
 export function detectClipping(model,options){
@@ -141,7 +161,21 @@ export function detectClipping(model,options){
       }
     }
     triangles+=n;
-    if(n)roots.push({index,root:tree(ids.subarray(0,n),boxes)});
+    if(n){
+      // Only reuse topology when every face is still active. Shape changes
+      // refit the boxes; a newly degenerate face rebuilds the affected tree.
+      let root=n===count&&options.cache?.get(index);
+      if(root)refit(root,boxes);
+      else{
+        root=tree(ids.subarray(0,n),boxes);
+        if(n===count)options.cache?.set(index,root);
+      }
+      roots.push({index,root});
+    }else if(options.cache){
+      // A morph can collapse a whole material for just one frame. Keep
+      // the replay's vertex layout stable until its triangles reappear.
+      roots.push({index,root:null});
+    }
   }
   let crossing=0,coplanar=0,candidates=0,boxTests=0,checkedPairs=0,omittedSegments=0;
   const faceInfo=(material,face)=>({material,face,vertices:Array.from(indices.subarray(3*face,3*face+3))});
@@ -153,12 +187,13 @@ export function detectClipping(model,options){
     const hit=intersect(a,b);
     if(!hit)return;
     const {type,points}=hit;
+    options.onHit?.(pair.a,i,pair.b,j,hit);
     if(type==='crossing')crossing++;else coplanar++;
     pair[type]++;
     if(samples.length<limit)samples.push({type,a:faceInfo(pair.a,i),b:faceInfo(pair.b,j),points:points.map(p=>p.toArray())});
     if(options.reportPath){
       for(let k=0;k<(points.length===2?1:points.length);k++){
-        if(lines.length>=6*60000){omittedSegments++;continue;}
+        if(lines.length>=6*(options.segmentLimit??60000)){omittedSegments++;continue;}
         lines.push(...points[k].toArray(),...points[(k+1)%points.length].toArray());
       }
     }
@@ -180,6 +215,7 @@ export function detectClipping(model,options){
     const x=roots[i],y=roots[j];
     if(!eligible(x.index,y.index)&&!eligible(y.index,x.index))continue;
     checkedPairs++;
+    if(!x.root||!y.root)continue;
     const pair={a:x.index,b:y.index,crossing:0,coplanar:0};
     const start=lines.length/3;
     visit(x.root,y.root,pair);

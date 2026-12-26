@@ -2,7 +2,7 @@
 
 服务名为 `mmd_pmx`，适配 Windows 上的 MikuMikuDance 十周年汉化版 x64 和 PMXEditor 0.2.5.7 x64。Codex 通过标准输入和输出启动服务。它不监听网络端口，也不需要额外的 API 密钥。
 
-**1.5.0** 新增[自动穿模检测与碰撞模拟](#自动穿模检测与碰撞模拟)。可直接分析本地 PMX，也能读取编辑器未保存的修改。两种方式都能生成可旋转的离线 3D 报告。从 1.4.0 升级时保留 `settings.json` 和 1.2.0 插件，运行 `npm.cmd ci --ignore-scripts` 更新依赖后重新连接服务。
+**1.6.0** 新增 [VMD 逐帧穿模检测、自动修复和布料柔体解算](#动作检测与布料)。支持本地 PMX 和编辑器内存快照。可对照同一帧的修复前后几何，也可把布料结果烘焙成一对新 PMX 和 VMD。从 1.5.0 升级时保留 `settings.json` 和 1.2.0 插件，更新源码后重新连接服务即可。从更早版本升级请先运行 `npm.cmd ci --ignore-scripts`。
 
 ## 安装
 
@@ -33,6 +33,9 @@ node call.mjs bridge_status
 - “检查模型的尺寸、权重和缺失贴图，列出每张缺图用在哪些材质上。”
 - “自动检查当前模型穿模，按材质对排序，给我一份可旋转的 3D 报告。”
 - “只检查裙子和腿的交叉，排除同一材质内部的交叠。先列出对应的材质索引。”
+- “用这段 VMD 检查第 0 到 120 帧，找出裙子第一次穿腿的帧和最严重的帧，生成可拖动的报告。”
+- “固定腰部，自动修复裙子，最大位移 0.5。先给我看修复前后对比，复查通过再另存为新 PMX。”
+- “让这块布跟随动作，用躯干做碰撞面，给我回放并烘焙出能配套加载的 PMX 和 VMD。”
 - “模拟当前模型的刚体和关节 90 帧，生成可以逐帧查看的碰撞报告。”
 - “把 0 和 1 号材质的透明度都改成 0.6，保留 RGB。先预演，等我确认。”
 - “把当前修改过的模型和用到的贴图一起打包到指定的新文件夹，保留相对路径。”
@@ -57,7 +60,7 @@ node call.mjs bridge_status
 - VMD、VPD 会影响目标时间线。先确认帧号和目标槽位，再载入。仅模型信息弹窗支持按标识确认或取消，其他弹窗需在 MMD 中处理。投递成功且未能确认的结果标为 `sent_unverified`，应跳转到已知帧核对读数。
 - 本地实测使用随 MMD 附带的 AutoLuminous 示例和自动生成的复杂角色。实际效果取决于模型和软件版本。
 
-## 39 个工具
+## 42 个工具
 
 | 工具 | 能做什么 |
 |---|---|
@@ -128,8 +131,11 @@ node call.mjs bridge_status
 |---|---|
 | `pmx_detect_clipping` | 自动检查三角面交叉、自相交和可选的共面重叠，输出材质对、面和顶点编号及交线 |
 | `pmx_simulate_collisions` | 用 Bullet 模拟 PMX 刚体和关节，可加入地面、静态碰撞网格及临时测试刚体，输出接触统计和轨迹 |
+| `pmx_detect_motion_clipping` | 对 VMD 指定区间逐帧蒙皮、查交叉面、定位首次和峰值帧 |
+| `pmx_repair_clipping` | 调整衣物的静止顶点，按同一动作复查，预演通过后可另存副本 |
+| `pmx_simulate_cloth` | 用 XPBD 解算布料，支持跟随骨骼的固定点、运动碰撞面、接触回放和成对烘焙 |
 
-**选择数据源**  直接传 `path` 可离线分析 PMX 2.0 或 2.1，路径必须是本地绝对路径。这个模式只需安装 Node.js 依赖，运行 `node call.mjs` 时无需编译插件或启动桌面程序。若省略 `path`，服务会从 PMXEditor 获取当前内存快照。多个实例须传 `pid`，可传 `revision` 指定版本。快照写入 `local` 下的临时目录并在计算后清理。结果中的 `source` 标明实际来源。两种工具均不回写模型、不启动 MMD，也不修改时间线。
+**选择数据源**  直接传 `path` 可离线分析 PMX 2.0 或 2.1，路径必须是本地绝对路径。这个模式只需安装 Node.js 依赖，运行 `node call.mjs` 时无需编译插件或启动桌面程序。若省略 `path`，服务会从 PMXEditor 获取当前内存快照。多个实例须传 `pid`，可传 `revision` 指定版本。快照写入 `local` 下的临时目录并在计算后清理。结果中的 `source` 标明实际来源。五个工具都保留原模型和编辑器内存，不启动 MMD，也不修改时间线。
 
 **查看报告**  可选参数 `reportPath` 指向新建的本地 `.html` 文件，父目录须已存在。不传则只返回数据。用支持 WebGL 2 的现代桌面浏览器打开报告，拖动旋转、右键平移、滚轮缩放。点击材质对可单独查看对应网格和交线。点击碰撞记录可跳到首次接触帧，还可以播放、暂停、逐帧前进或后退。报告内嵌 [Three.js](https://github.com/mrdoob/three.js)、所选几何数据或刚体轨迹，可断网查看。分享报告前请确认模型的使用许可。
 
@@ -189,9 +195,87 @@ node call.mjs bridge_status
 
 第 0 帧是初始姿态，从第 1 帧记录接触。`firstContact` 为空表示没有检测到接触。`contacts` 给出首末接触帧、发生接触的帧数、最深接触点、最大穿透深度和峰值冲量。编号 -1 是地面，-2 是静态网格，测试刚体从 `modelBodies` 开始编号。连续碰撞检测可能在实际穿透前就产生接触冲量。穿透深度指物理求解器的接触量，不能直接当作衣料穿模深度。
 
-固定刚体保持初始姿态，模式 2 近似为动态刚体。未支持的关节记录在 `ignoredJoints`。不执行 VMD 骨骼驱动、蒙皮变形、布料或 PMX 2.1 软体求解。不同时间步、引擎版本或姿态可能产生不同结果，实际动作请在 MMD 中复核。
+`pmx_simulate_collisions` 中固定刚体保持初始姿态，模式 2 近似为动态刚体。未支持的关节记录在 `ignoredJoints`。刚体工具单独运行，不与下方的动作蒙皮和布料求解器耦合。不同时间步、引擎版本或姿态可能产生不同结果，实际动作请在 MMD 中复核。
 
 **计算限制**  单文件最大 256 MiB，最多读取 200 万顶点、400 万三角面和 4096 个材质。3D 报告最多嵌入 80 万三角面。模拟最多使用 20 万静态碰撞面、512 个刚体、2048 个关节和 200 万个刚体子步。计算在独立工作线程中执行。超过 40 秒或候选面过密时会明确报错，请缩小范围重新计算。
+
+### 动作检测与布料
+
+以下例子使用 `npm.cmd run test:deformation` 生成的原创衣片。将路径换成自己的文件。索引从 0 开始，长度沿用 PMX 单位。选择衣片及其包边作为 `materials`，碰撞体作为 `against`。报告可拖动时间轴、点击帧号、旋转、切换透视与标注。报告内有几何数据，请保留在本地或依模型授权分享。
+
+#### 逐帧检测
+
+使用 `pmx_detect_motion_clipping` 读取模型动作。`start`、`end` 均包含在区间内，默认从第 0 帧到最后一个模型关键帧，每秒 30 帧。只需查看某一帧的详细交线时，将两者设为同一帧。
+
+```json
+{
+  "path": "C:/Models/Swatch.pmx",
+  "motionPath": "C:/Models/Swatch.vmd",
+  "materials": [1, 2],
+  "against": [0],
+  "start": 0,
+  "end": 48,
+  "reportPath": "C:/Models/Check.html"
+}
+```
+
+- `rows` 逐帧给出交叉和共面数、退化面数，以及相交时的一组示例材质和面编号。`firstContact` 为首次相交帧，`worstFrame` 和 `samples` 对应交叉面片对最多的一帧。`total` 累计交叉面片对，`affectedFrames` 统计发生过相交的帧。
+- `includeSelf`、`includeHidden` 和 `includeCoplanar` 默认关闭。可用 `limit` 控制示例数。表面交线无法识别完全包含、两帧之间的快速穿越或着色器位移。材质显隐按 PMX 初始透明度判断。
+- 支持 [VMD 0002 模型动作](https://mmdplay.uk/en/guide/vmd-format) 的 CP932 名称、分轴贝塞尔插值、四元数旋转、IK 开关，以及 [PMX](https://github.com/dskjal/OpenMMD/blob/main/docs/specification/pmx2.1-specification.md) 的 BDEF、SDEF、QDEF 和顶点、骨骼、组合表情。查看 `motion` 中的匹配数、忽略名称和警告。追加变形与限次 CCD IK 为近似实现，可用 `ik: false` 关闭 IK。忽略外部亲骨、物理后变形、材质表情和冲量，复杂动作需在 MMD 复核。
+
+#### 自动修复
+
+对 `pmx_repair_clipping` 先发送以下参数。省略 `motionPath` 可修复静止姿态。修复和布料工具都要求衣物与碰撞材质索引互不重叠，明确选择的隐藏材质也会参与计算。
+
+```json
+{
+  "path": "C:/Models/Swatch.pmx",
+  "motionPath": "C:/Models/Swatch.vmd",
+  "materials": [1, 2],
+  "against": [0],
+  "margin": 0.05,
+  "maxDisplacement": 0.8,
+  "reportPath": "C:/Models/Compare.html"
+}
+```
+
+1. 检查 `before`、`rows` 和 `improved`，在报告中切换修复前后。`fullyCleared` 只表示所选材质在检查区间内没有剩余交叉。未移动的共享点和指定固定点计入 `protectedVertices`。
+2. 确认后用相同输入和修复参数再次调用，去掉已生成的 `reportPath`，增加 `"apply": true`、返回的 `planId` 和新的 `outputPath`（例如 `C:/Models/Swatch-fixed.pmx`）。使用内存快照时还要传 `source.revision` 作为 `revision`。模型、动作或参数改变后须重新预演。
+3. 导出前重新计算，要求交叉总数减少且每帧的交叉数和退化面数都未增加。副本只替换移动顶点的位置字节，保留 UV、法线、权重、贴图引用及其他区块。建议保存在原模型旁，复核衣料造型、光照和其他材质的关系。
+
+修复从实际相交的衣片向邻近顶点扩展，沿碰撞面的外向法线推开，将位移反算到静止姿态。`margin` 是目标间隙，默认 0.04。`maxDisplacement` 限制单点总位移，默认 0.5。`smoothing` 控制邻点过渡，默认 0.35。`passes` 默认 3 次。`pins` 可传 PMX 全局顶点编号，与未选材质共享的点始终固定。`side` 默认 `auto`，参考静止顶点法线，也可用 `normal` 按面绕序或 `flip` 反向。法线错误、稀疏网格、深层穿透和不同姿态的冲突可能导致部分修复或无法改善。此操作只处理指定材质之间的严格交叉。
+
+#### 布料柔体与烘焙
+
+`pmx_simulate_cloth` 用 [XPBD](https://matthias-research.github.io/pages/publications/XPBD.pdf) 求解三角边伸缩和相邻面片对角点间的弯曲近似。每个子步更新固定点和碰撞三角面。示例给衣片施加恒定风加速度，并将结果烘焙为新文件。
+
+```json
+{
+  "path": "C:/Models/Swatch.pmx",
+  "motionPath": "C:/Models/Swatch.vmd",
+  "materials": [1, 2],
+  "against": [0],
+  "wind": [6, 0, -2],
+  "substeps": 8,
+  "iterations": 12,
+  "stretchCompliance": 0,
+  "reportPath": "C:/Models/Cloth.html",
+  "bakePath": "C:/Models/Swatch-baked.pmx"
+}
+```
+
+| 参数 | 含义 |
+|---|---|
+| `materials` 或 `softBody` | 二选一。前者可直接使用 PMX 2.0 / 2.1 材质。后者是 PMX 2.1 三角网格软体索引，读取材质、质量、间隙、固定点，参考阻尼和刚度。锚点按蒙皮位置固定。暂不支持绳索或与动态刚体双向耦合 |
+| `pins` | 显式指定固定顶点。省略时读取软体固定点，普通材质自动固定静止姿态顶部 4% 高度内的顶点。空数组关闭默认固定，跨材质共享点和软体锚点仍会保留 |
+| `against`、`side`、`thickness`、`contactRange` | 可指定运动碰撞材质，外侧方向同上。普通材质厚度默认 0.04，额外搜索距离默认 0.1。`floorY` 可添加地面。`selfCollision` 可开启非邻接粒子间分离 |
+| `mass`、`gravity`、`wind` | 普通材质总质量默认 1，按三角面积分配。重力默认 `[0,-98,0]`，风加速度默认零。`damping` 控制每帧速度衰减，`friction` 控制接触时的速度损耗 |
+| `substeps`、`iterations` | 每帧默认 6 个子步，每子步迭代 10 次。`stretchCompliance`、`bendCompliance` 越小约束越硬。起始帧为初始姿态，每次调用从静止开始，省略动作默认向后模拟 90 帧 |
+| `bakePath` | 可选。成对新建同名 PMX 和 VMD，逐帧写入顶点表情和权重，保留原动作。在 MMD 先加载新 PMX，再向该模型加载新 VMD。区间结束后下一帧权重归零。原生软体仍保留，在支持软体的程序中需避免重复解算 |
+
+报告橙点表示当帧接触顶点。`contactFrames` 统计接触过碰撞面或地面的帧数。指定 `against` 后，`affectedFrames` 和 `rows[].crossing` 给出求解后实际网格交叉的复查结果。`peakStrain` 为最大边长相对变化量。碰撞采用离散粒子投影，自碰撞不覆盖全部边面交叉。快速运动或稀疏布料可能穿透，应检查初始姿态、厚度和子步。
+
+**动作计算上限**  VMD 最大 64 MiB。单次最多 1800 帧，布料最多 6 万顶点。回放合计最多 800 万个顶点帧，修复前后各计一次。回放坐标按帧量化，检测使用原精度。烘焙最多 200 万个顶点帧，还受 PMX 表情索引宽度限制。所有输出均需新路径。超过 40 秒时可缩小材质和帧范围。分段解算布料会重新初始化速度。
 
 ### 蒙皮与物理
 
@@ -278,6 +362,8 @@ npm.cmd test
 `npm.cmd test` 可在未启动 MMD 和编辑器的情况下运行。安装 1.2.0 插件后，`npm.cmd run test:model` 会用生成的机械角色和测试贴图打开两个独立 PMXEditor 实例、一个 MMD 实例，检查重名提示、批量预演与撤销、缺图拦截、打包、重新载入和原文件完整性。窗口会保留，报告位于 `local/model-*/report.json`。
 
 `npm.cmd run test:collision` 默认离线生成原创机械角色、穿模报告、碰撞回放和 `results.json`，保存在 `local/collision-*/`。它不会新开桌面窗口。传环境变量 `PMX_PID` 时只复用指定的 Courier 样例编辑器，传 `PMX_RIG_FILE` 时可附加验证 `test/rig.mjs` 生成的五刚体关节链。
+
+`npm.cmd run test:deformation` 使用原创衣片和移动椭球，通过 MCP 完成逐帧扫描、修复副本复查、布料解算及烘焙回读。输出在 `local/deformation-*/`。默认离线运行，指定 `PMX_PID` 后还会只读测试 Courier 编辑器快照。`PMX_MOTION_CHECK=1` 可让 `node test/codex.mjs` 经本机已配置的 Codex 服务验证三个新工具。
 
 停用服务可执行 `codex mcp remove mmd_pmx`。若还要卸载编辑器插件，保存并关闭 PMXEditor 后，将 CodexPmxBridge.dll 移出 _plugin 文件夹即可。无需改动 MMD 本体。重新注册可执行下方命令。
 

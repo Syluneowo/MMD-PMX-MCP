@@ -22,6 +22,12 @@ canvas{display:block;position:absolute;inset:0;cursor:grab;touch-action:none}can
 .tools,.key{position:absolute;z-index:1;left:20px;top:18px;gap:7px;flex-wrap:wrap}
 .key{top:auto;bottom:16px;gap:8px;color:#cad5df;font-size:12px;text-shadow:0 1px 3px #111}
 .key i{display:block;background:var(--hot);width:18px;height:3px;border-radius:3px}
+.key i.dot{width:8px;height:8px;border-radius:50%}
+#compare{border-color:var(--mint);color:var(--mint)}
+#compare[aria-pressed=true]{border-color:var(--hot);color:var(--hot);background:#3c2f2a}
+#profile{height:30px;flex:none;margin:0 20px 10px;display:flex;align-items:end;gap:1px}
+#profile i{flex:1;min-width:0;min-height:2px;background:var(--hot);opacity:.65}
+#profile i.current{background:var(--mint);opacity:1;min-height:8px}
 .key span{margin-left:12px;color:var(--muted)}
 button{font:inherit;border-radius:6px;background:#202c38;color:var(--ink);border:1px solid #405060;padding:6px 12px;cursor:pointer}
 button:hover,button[aria-pressed=true]{background:#273e42;border-color:var(--mint);color:var(--mint)}
@@ -37,16 +43,16 @@ h2{font-size:14px;font-weight:600;margin:16px 20px 10px}
 #pairs{padding:0 12px 14px;overflow-y:auto;min-height:0;scrollbar-color:#62717d transparent}
 .pair{width:100%;background:none;justify-content:space-between;border:1px solid transparent;text-align:left;padding:9px 8px;font-size:13px;gap:6px}
 .pair b{color:var(--hot);white-space:nowrap}.pair+button{border-top-color:#263542}
-#note{margin:auto 0 0;color:var(--muted);font-size:12px;line-height:1.7;padding:16px 20px;border-top:1px solid var(--rule);max-height:26%;overflow:auto}
+#note{margin:auto 0 0;color:var(--muted);font-size:12px;line-height:1.7;padding:16px 20px;border-top:1px solid var(--rule);max-height:26%;overflow:auto;flex:none}
 .playback{padding:15px 18px;border-top:1px solid var(--rule);gap:9px}.playback button{padding:6px 10px}
 #play{color:#112621;background:var(--mint);border-color:var(--mint);font-weight:600}
 input{accent-color:var(--mint);min-width:40px;flex:1;cursor:pointer}output{min-width:78px;text-align:right}
 #error{position:absolute;z-index:2;top:40%;left:10%;width:80%;text-align:center;color:var(--hot)}
 @media (max-width:800px),(max-aspect-ratio:4/5){
   main{grid-template-columns:1fr;grid-template-rows:minmax(320px,62%) 1fr}
-  aside{border-left:none;border-top:1px solid var(--rule);overflow:auto;display:block}
+  aside{border-left:none;border-top:1px solid var(--rule);overflow:auto}
   .overview{display:flex;gap:14px 24px;flex-wrap:wrap;align-items:center;padding:14px 18px}
-  strong{font-size:25px;margin:0}.metric{gap:8px}#note{max-height:none}.key span{display:none}
+  strong{font-size:25px;margin:0}.metric{gap:8px}#note{max-height:20%}#pairs{flex:1;min-height:90px}.key span{display:none}
   header{padding:12px}.tools{top:12px;left:12px}.playback{gap:5px;padding:8px}
 }
 </style>
@@ -55,7 +61,7 @@ input{accent-color:var(--mint);min-width:40px;flex:1;cursor:pointer}output{min-w
 <section id="stage">
   <div id="viewport">
     <div id="error">正在读取本地数据。如长时间未显示，请使用支持 WebGL 2 的桌面浏览器打开。</div>
-    <div class="tools"><button id="reset">全景</button><button id="front">正面</button><button id="side">侧面</button><button id="ghost" aria-pressed="false">透视网格</button></div>
+    <div class="tools"><button id="reset">全景</button><button id="front">正面</button><button id="side">侧面</button><button id="ghost" aria-pressed="false">透视网格</button><button id="overlay" aria-pressed="true">标注</button><button hidden id="compare" aria-pressed="false">修复后 · 切换到修复前</button></div>
     <div class="key"><i></i><b id="legend"></b><span>拖动旋转 · 右键平移 · 滚轮缩放</span></div>
   </div>
   <div class="playback" hidden>
@@ -63,7 +69,7 @@ input{accent-color:var(--mint);min-width:40px;flex:1;cursor:pointer}output{min-w
     <input id="time" type="range" min="0" value="0" aria-label="当前帧"><output id="frame"></output>
   </div>
 </section>
-<aside><div class="overview" id="stats"></div><h2 id="heading"></h2><div id="pairs"></div><p id="note"></p></aside>
+<aside><div class="overview" id="stats"></div><h2 id="heading"></h2><div hidden id="profile"></div><div id="pairs"></div><p id="note"></p></aside>
 </main>
 <script type="importmap">@@MODULES@@</script>
 <script id="data" type="application/json">@@PAYLOAD@@</script>
@@ -71,6 +77,10 @@ input{accent-color:var(--mint);min-width:40px;flex:1;cursor:pointer}output{min-w
 import * as T from 'three';
 const $=id=>document.getElementById(id);
 const data=JSON.parse($('data').textContent),r=data.summary,sim=data.kind==='simulation',view=$('viewport');
+const deform=!!data.sequence,cloth=data.kind==='cloth',repair=data.kind==='repair';
+const animated=sim||deform,last=deform?r.frames-1:r.frames,start=deform?r.start:0;
+let sequence=data.sequence;
+const titles={motion:'VMD 逐帧穿模',repair:'穿模修复对比',cloth:'布料柔体回放',simulation:'刚体碰撞回放',clipping:'网格穿模检查'};
 const fmt=n=>n.toLocaleString('en-US',{maximumFractionDigits:5});
 function element(parent,tag,text,cls){
   const el=document.createElement(tag);
@@ -85,12 +95,37 @@ function decode(s,type=Float32Array){
   for(let i=0;i<raw.length;i++)buf[i]=raw.charCodeAt(i);
   return new type(buf.buffer);
 }
-$('title').textContent=sim?'刚体碰撞回放':'网格穿模检查';
+$('title').textContent=titles[data.kind];
+document.title='PMX · '+titles[data.kind];
 $('name').textContent=data.name;
-$('legend').textContent=sim?'当前帧接触点':'三角面交线';
-element($('stats'),'div',sim?'发生接触的帧数':'交叉三角面片对','caption');
-element($('stats'),'strong',fmt(sim?r.contactFrames:r.crossing));
-if(sim){
+$('legend').textContent=sim||cloth?'当前帧接触点':'三角面交线';
+if(sim||cloth)document.querySelector('.key i').classList.add('dot');
+element($('stats'),'div',sim||cloth?'发生接触的帧数':repair?'交叉帧数 · 修复前后':deform?'相交帧数 / 总帧数':'交叉三角面片对','caption');
+const headline=element($('stats'),'strong',sim||cloth?fmt(r.contactFrames):repair?r.before.affectedFrames+' → '+r.affectedFrames:
+  deform?r.affectedFrames+' / '+r.frames:fmt(r.crossing));
+if(repair&&r.fullyCleared)headline.style.color='var(--mint)';
+if(deform){
+  for(const s of [data.sequence,data.previous])if(s)s.coords=decode(s.coords,Uint16Array);
+  if(cloth){
+    metric('布料顶点',r.particles);metric('固定点',r.pinCount);
+    metric('峰值接触点',r.peakContacts);
+    if(r.affectedFrames!==null)metric('残留交叉帧',r.affectedFrames);
+    metric('峰值边长变化率 (%)',Math.round(10000*r.peakStrain)/100);
+  }else if(repair){
+    metric('原始交叉总数',r.before.total);metric('剩余交叉总数',r.total);
+    metric('移动顶点',r.changedVertices);metric('最大位移',r.peakMove);
+  }else{
+    if(r.firstContact!==null)metric('首次相交帧',r.firstContact);
+    if(r.worstFrame!==null)metric('峰值帧',r.worstFrame);
+    metric('峰值交叉面片对',r.peak);metric('累计交叉面片对',r.total);
+    metric('匹配骨骼轨道',r.motion.boneTracks);
+  }
+  $('heading').textContent=cloth?'接触点 / 剩余交叉 · 点击跳帧':repair?'交叉面片对 · 修复前 → 修复后':'交叉面片对 · 点击跳帧';
+  const note=cloth?'XPBD · 每帧 '+r.substeps+' 个子步。橙点显示本帧参与接触的顶点，最多 200 个。':
+    repair?'切换修复前后可对照同一帧。橙色柱高表示修复前的交叉数。':'两项并列时加号后为共面重叠数。交线可能来自有意嵌合。';
+  $('note').textContent=['30 fps',note,r.warning,...(r.warnings??[]),...(r.motion?.warnings??[]),
+    r.omittedSegments?'已省略 '+r.omittedSegments+' 段交线。':''].filter(Boolean).join(' ');
+}else if(sim){
   metric('动态刚体',r.dynamic);metric('有效关节',r.constraints);
   metric('最大穿透深度',r.maxPenetration);metric('峰值冲量',r.peakImpulse);
   $('heading').textContent='接触对象 · 点击跳到首次接触帧';
@@ -123,6 +158,7 @@ for(const part of data.mesh.parts){
   geo.setIndex(new T.BufferAttribute(faces.subarray(offset,offset+size),1));offset+=size;
   const color=new T.Color(...part.color).lerp(new T.Color(0x7a91a9),sim?0.47:0.28);
   const mesh=new T.Mesh(geo,new T.MeshStandardMaterial({side:T.DoubleSide,color,roughness:.72}));
+  if(deform)mesh.frustumCulled=false;
   mesh.userData.index=part.index;meshes.push(mesh);root.add(mesh);
 }
 const bounds=new T.Box3();
@@ -137,21 +173,50 @@ if(sim){
     if(b.shape===1)obj.add(new T.LineSegments(new T.EdgesGeometry(geometry),new T.LineBasicMaterial({color:0xffefc4})));
     bodyMeshes.push(obj);root.add(obj);
   });
+}
+if(sim||cloth){
   const geom=new T.BufferGeometry();
-  geom.setAttribute('position',new T.BufferAttribute(new Float32Array(128*3),3));
-  markers=new T.Points(geom,new T.PointsMaterial({size:8,sizeAttenuation:false,color:0xff684c,depthTest:false,transparent:true}));
+  geom.setAttribute('position',new T.BufferAttribute(new Float32Array((sim?128:200)*3),3));
+  const dot=document.createElement('canvas');dot.width=dot.height=32;
+  const ctx=dot.getContext('2d');
+  ctx.fillStyle='white';ctx.beginPath();ctx.arc(16,16,15,0,2*Math.PI);ctx.fill();
+  markers=new T.Points(geom,new T.PointsMaterial({map:new T.CanvasTexture(dot),size:cloth?6:8,sizeAttenuation:false,
+    color:0xff7958,depthTest:false,transparent:true}));
   markers.renderOrder=5;markers.frustumCulled=false;root.add(markers);
 }else{
   const geo=new T.BufferGeometry();
-  geo.setAttribute('position',new T.BufferAttribute(decode(data.segments),3));
+  const buffer=deform?new Float32Array(Math.max(...[sequence,data.previous].filter(Boolean)
+    .flatMap(s=>s.segments.map(x=>Math.ceil(x.length*3/16))))):decode(data.segments);
+  geo.setAttribute('position',new T.BufferAttribute(buffer,3));
   lines=new T.LineSegments(geo,new T.LineBasicMaterial({color:0xff683b,depthTest:false,transparent:true}));
   lines.frustumCulled=false;lines.renderOrder=5;root.add(lines);
 }
-let frame=0,playing=false,epoch=0,active=null;
+let frame=0,playing=false,epoch=0,active=null,bar=null;
+const buttons=[],bars=[];
 function setFrame(value){
-  if(!sim)return;
-  frame=Math.max(0,Math.min(r.frames,value));
-  $('time').value=frame;$('frame').textContent=frame+' / '+r.frames;
+  if(!animated)return;
+  frame=Math.max(0,Math.min(last,value));
+  $('time').value=frame;$('frame').textContent=(start+frame)+' / '+(start+last);
+  if(deform){
+    const b=sequence.bounds[frame],coords=sequence.coords;
+    for(let i=0,j=frame*points.length;i<points.length;i++,j++){
+      const k=i%3;
+      points[i]=b[k]+coords[j]*(b[k+3]-b[k])/65535;
+    }
+    shared.attributes.position.needsUpdate=true;shared.computeVertexNormals();
+    const geometry=(cloth?markers:lines).geometry,marks=decode(sequence.segments[frame]);
+    geometry.attributes.position.array.set(marks);geometry.attributes.position.needsUpdate=true;
+    geometry.setDrawRange(0,marks.length/3);
+    active?.setAttribute('aria-pressed','false');active=buttons[frame];active.setAttribute('aria-pressed','true');
+    bar?.classList.remove('current');bar=bars[frame];bar?.classList.add('current');
+    const list=$('pairs');
+    if(active.offsetTop-list.offsetTop<list.scrollTop||
+       active.offsetTop-list.offsetTop+active.offsetHeight>list.scrollTop+list.clientHeight)
+      list.scrollTop=active.offsetTop-list.offsetTop-list.clientHeight/2;
+    const row=repair&&sequence===data.previous?r.before.rows[frame]:r.rows[frame];
+    $('legend').textContent=cloth?'接触顶点 '+row.contacts:'交叉面片对 '+row.crossing+(row.coplanar?' · 共面 '+row.coplanar:'');
+    invalidate();return;
+  }
   bodyMeshes.forEach((obj,i)=>{
     const p=7*(frame*bodyMeshes.length+i);
     obj.position.fromArray(poses,p);obj.quaternion.fromArray(poses,p+3);
@@ -164,6 +229,11 @@ let yaw=.37,pitch=.13,distance=1,base=1,pending=false;
 const center=new T.Vector3();
 function fit(){
   bounds.makeEmpty();
+  if(deform)for(const s of [data.sequence,data.previous])if(s)
+    for(const b of s.bounds){
+      bounds.expandByPoint(new T.Vector3().fromArray(b));
+      bounds.expandByPoint(new T.Vector3().fromArray(b,3));
+    }
   for(const obj of meshes)if(obj.visible){
     const attr=obj.geometry.attributes.position,ind=obj.geometry.index.array,v=new T.Vector3();
     for(const i of ind)bounds.expandByPoint(v.fromBufferAttribute(attr,i));
@@ -191,7 +261,7 @@ function render(now){
   if(playing){
     const next=Math.floor((now-epoch)*.03);
     setFrame(next);
-    if(next>=r.frames)pause();
+    if(next>=last)pause();
   }
   camera.position.set(Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch),Math.cos(yaw)*Math.cos(pitch)).multiplyScalar(distance).add(center);
   camera.lookAt(center);renderer.render(scene,camera);pending=false;
@@ -199,6 +269,7 @@ function render(now){
 }
 function pause(){playing=false;$('play').textContent='播放';}
 function select(item,button){
+  if(deform){pause();setFrame(item?item.frame-start:frame);return;}
   if(active)active.setAttribute('aria-pressed','false');
   active=button;
   if(active)active.setAttribute('aria-pressed','true');
@@ -210,10 +281,29 @@ function select(item,button){
   }
   invalidate();
 }
-const rows=sim?r.contacts:r.pairs;
+const rows=deform?r.rows:sim?r.contacts:r.pairs;
+const values=deform?rows.map((row,i)=>cloth?row.contacts:repair?r.before.rows[i].crossing:row.crossing+row.coplanar):[];
+const peak=Math.max(0,...values);
+if(deform&&rows.length<=180)$('profile').hidden=false;
 if(!rows.length)element($('pairs'),'div',sim?'未记录到接触':'未发现相交面片','caption');
-for(const row of rows){
+for(const [i,row] of rows.entries()){
   const button=element($('pairs'),'button','','pair');
+  if(deform){
+    buttons.push(button);
+    if(!$('profile').hidden){
+      const mark=element($('profile'),'i','');
+      mark.style.height=100*values[i]/(peak||1)+'%';bars.push(mark);
+    }
+    element(button,'span','F '+row.frame);
+    const example=repair?r.before.rows[i]:row;
+    if(example.faces)button.title='示例材质 '+example.materials.join(' × ')+' · 面 '+example.faces.join(' × ');
+    const count=element(button,'b',cloth?row.contacts+' / '+(row.crossing??'–'):
+      repair?r.before.rows[i].crossing+' → '+row.crossing:fmt(row.crossing)+(row.coplanar?' + '+fmt(row.coplanar):''));
+    if(!values[i])count.style.color='var(--muted)';
+    else if(repair&&!row.crossing)count.style.color='var(--mint)';
+    button.onclick=()=>select(row,button);
+    continue;
+  }
   const label=(i,name)=>i===-1?'地面':i===-2?'碰撞网格':'#'+i+' '+name;
   const title=label(row.a,row.nameA)+' × '+label(row.b,row.nameB);
   button.title=title;button.setAttribute('aria-pressed','false');
@@ -224,6 +314,11 @@ for(const row of rows){
 $('reset').onclick=()=>{yaw=.37;pitch=.13;select(null,null);fit();};
 $('front').onclick=()=>{yaw=0;pitch=0;fit();};
 $('side').onclick=()=>{yaw=Math.PI/2;pitch=0;fit();};
+$('overlay').onclick=()=>{
+  const overlay=markers||lines;
+  overlay.visible=!overlay.visible;
+  $('overlay').setAttribute('aria-pressed',String(overlay.visible));invalidate();
+};
 $('ghost').hidden=!meshes.length;
 $('ghost').onclick=()=>{
   const transparent=$('ghost').getAttribute('aria-pressed')!=='true';
@@ -231,18 +326,28 @@ $('ghost').onclick=()=>{
   for(const obj of meshes)Object.assign(obj.material,{transparent,opacity:transparent ? .23 : 1,depthWrite:!transparent,needsUpdate:true});
   invalidate();
 };
-if(sim){
+if(repair){
+  $('compare').hidden=false;
+  $('compare').onclick=()=>{
+    const before=sequence===data.sequence;
+    sequence=before?data.previous:data.sequence;
+    $('compare').setAttribute('aria-pressed',String(before));
+    $('compare').textContent=before?'修复前 · 切换到修复后':'修复后 · 切换到修复前';
+    setFrame(frame);
+  };
+}
+if(animated){
   document.querySelector('.playback').hidden=false;
-  $('time').max=r.frames;
+  $('time').max=last;
   $('time').oninput=()=>{pause();setFrame(+$('time').value);};
   $('play').onclick=()=>{
     if(playing){pause();return;}
-    if(frame===r.frames)setFrame(0);
+    if(frame===last)setFrame(0);
     playing=true;epoch=performance.now()-frame*1000/30;$('play').textContent='暂停';invalidate();
   };
   $('prev').onclick=()=>{pause();setFrame(frame-1);};
   $('next').onclick=()=>{pause();setFrame(frame+1);};
-  setFrame(0);
+  setFrame(deform?values.indexOf(peak):0);
 }
 const canvas=renderer.domElement;
 canvas.oncontextmenu=e=>e.preventDefault();
@@ -262,7 +367,7 @@ canvas.onwheel=e=>{
   e.preventDefault();distance=Math.max(base*.015,Math.min(100*base,distance*Math.exp(.001*e.deltaY)));invalidate();
 };
 resize();
-if(sim&&data.floorY!==undefined){
+if((sim||cloth)&&data.floorY!==undefined){
   const grid=new T.GridHelper(base*2,32,0x647387,0x384b5b);
   grid.position.set(center.x,data.floorY,center.z);scene.add(grid);
 }

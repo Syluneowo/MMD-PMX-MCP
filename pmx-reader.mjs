@@ -1,8 +1,8 @@
-// Read only what the two diagnostics use. All positions, rotations and indices
+// Read skin and morph data only for deformation. Positions, rotations and indices
 // stay in the PMX coordinate system. Texture paths are never opened.
 export const maxModelBytes=256*1024*1024;
 
-export function parsePmx(data){
+export function parsePmx(data,{deform=false}={}){
   let pos=0;
   function check(ok,what){
     if(!ok)throw new Error('PMX '+what+'（偏移 '+pos+'）。');
@@ -45,13 +45,33 @@ export function parsePmx(data){
   const vertexCount=count(2_000_000,'顶点');
   check(vertexCount*(37+bone+16*uv)<=data.length-pos,'顶点区截断');
   const positions=new Float32Array(vertexCount*3);
+  const skin=deform?{
+    offsets:new Uint32Array(vertexCount),normals:new Float32Array(positions.length),
+    kind:new Uint8Array(vertexCount),links:new Int32Array(vertexCount*4).fill(-1),
+    weights:new Float32Array(vertexCount*4),sdef:new Map()
+  }:null;
   const weightBytes=[bone,2*bone+4,4*bone+16,2*bone+40,4*bone+16];
   for(let i=0;i<positions.length;i+=3){
+    const v=i/3;
+    if(deform)skin.offsets[v]=pos;
     positions[i]=number();positions[i+1]=number();positions[i+2]=number();
-    take(20+16*uv);
+    if(deform)skin.normals.set(vec(),i);else take(12);
+    take(8+16*uv);
     const kind=u8();
     check(kind<=(version===2?3:4),'未知权重类型');
-    take(weightBytes[kind]+4);
+    if(!deform){take(weightBytes[kind]+4);continue;}
+    skin.kind[v]=kind;
+    const n=[1,2,4,2,4][kind],base=4*v;
+    for(let k=0;k<n;k++)skin.links[base+k]=index(bone);
+    if(n===1)skin.weights[base]=1;
+    if(n===2){
+      const w=number();
+      check(w>=0&&w<=1,'双骨权重越界');
+      skin.weights[base]=w;skin.weights[base+1]=1-w;
+      if(kind===3)skin.sdef.set(v,[vec(),vec(),vec()]);
+    }
+    if(n===4)for(let k=0;k<4;k++)skin.weights[base+k]=number();
+    take(4);
   }
   const corners=count(12_000_000,'面索引');
   check(corners%3===0&&corners*vertex<=data.length-pos,'面索引区异常');
@@ -78,31 +98,44 @@ export function parsePmx(data){
     first+=size/3;
   }
   check(first===corners/3,'材质面数与总面数不一致');
-  const boneCount=count(200_000,'骨骼');
+  const bones=[],morphs=[],softMeshes=[];
+  const boneCount=count(deform?32768:200_000,'骨骼');
   for(let n=boneCount;n>0;n--){
-    text();text();take(16+bone);
+    const label=text(deform);text();
+    const position=vec(),parent=index(bone),layer=index(4);
     const bits=u16();
+    const item={name:label,position,parent,layer,bits};
     take(bits&1?bone:12);
-    if(bits&0x300)take(bone+4);
-    if(bits&0x400)take(12);
+    if(bits&0x300)item.grant={source:index(bone),factor:number()};
+    if(bits&0x400)item.axis=vec();
     if(bits&0x800)take(24);
     if(bits&0x2000)take(4);
     if(bits&0x20){
-      take(bone+8);
-      for(let m=count(200_000,'IK 链');m>0;m--){take(bone);if(flag())take(24);}
+      const target=index(bone),loops=index(4),angle=number(),links=[];
+      for(let m=count(deform?1024:200_000,'IK 链');m>0;m--){
+        const id=index(bone),limited=flag();
+        if(deform)links.push(limited?{id,min:vec(),max:vec()}:{id});
+        else if(limited)take(24);
+      }
+      item.ik={target,loops,angle,links};
     }
+    if(deform)bones.push(item);
   }
   const offsetBytes=[morph+4,vertex+12,bone+28,vertex+16,vertex+16,vertex+16,vertex+16,vertex+16,material+113,morph+4,body+25];
+  const morphStart=pos;
   for(let n=count(100_000,'表情');n>0;n--){
-    text();text();take(1);
+    const label=text(deform);text();take(1);
     const kind=u8();check(kind<=(version===2?8:10),'未知表情类型');
-    take(count(12_000_000,'表情偏移')*offsetBytes[kind]);
+    const length=count(12_000_000,'表情偏移');
+    const start=take(length*offsetBytes[kind]);
+    if(deform)morphs.push({name:label,kind,length,start});
   }
-  for(let n=count(100_000,'显示组');n>0;n--){
+  const nodeStart=pos,nodeCount=count(100_000,'显示组');
+  for(let n=nodeCount;n>0;n--){
     text();text();take(1);
     for(let k=count(1_000_000,'显示项');k>0;k--)take(flag()?morph:bone);
   }
-  const bodies=[],joints=[];
+  const nodeEnd=pos,bodies=[],joints=[];
   for(let n=count(16_384,'刚体');n>0;n--){
     const label=text(true);text();
     const b={index:bodies.length,name:label,bone:index(bone),group:u8(),mask:u16(),shape:u8(),
@@ -118,7 +151,23 @@ export function parsePmx(data){
     check(j.kind<=(version===2?0:5),'未知关节类型');
     joints.push(j);
   }
-  // Soft bodies are deliberately not interpreted as rigid bodies.
   const softBodies=version===2?0:count(100_000,'软体');
-  return {name,version:version===2?2:2.1,positions,indices,materials,bodies,joints,softBodies};
+  if(deform)for(let i=0;i<softBodies;i++){
+    const label=text(true);text();
+    const shape=u8(),mat=index(material),group=u8(),mask=u16(),flags=u8();
+    take(8);
+    const mass=number(),margin=number();take(4);
+    const config=Array.from({length:12},number);
+    take(24+16);const stiffness=vec();
+    const anchors=[],pins=[];
+    for(let n=count(200000,'软体锚点');n>0;n--)
+      anchors.push({body:index(body),vertex:data.readUIntLE(take(vertex),vertex),near:flag()});
+    for(let n=count(vertexCount,'软体固定点');n>0;n--)pins.push(data.readUIntLE(take(vertex),vertex));
+    softMeshes.push({name:label,shape,material:mat,group,mask,flags,mass,margin,config,stiffness,anchors,pins});
+  }
+  const result={name,version:version===2?2:2.1,positions,indices,materials,bodies,joints,softBodies};
+  if(deform)Object.assign(result,{skin,bones,morphs,softMeshes,raw:data,layout:{
+    vertex,bone,morph,material,encoding,morphStart,nodeStart,nodeEnd,nodeCount
+  }});
+  return result;
 }

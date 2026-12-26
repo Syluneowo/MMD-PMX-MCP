@@ -2,9 +2,10 @@ import {z} from 'zod';
 import {Worker} from 'node:worker_threads';
 import {fileURLToPath} from 'node:url';
 import {join} from 'node:path';
-import {mkdir,mkdtemp,rmdir,unlink,writeFile} from 'node:fs/promises';
+import {mkdir,mkdtemp,rmdir,unlink,open} from 'node:fs/promises';
 import {validatePath} from './paths.mjs';
 import {exists} from './jobs.mjs';
+import {frame} from './vmd.mjs';
 
 const root=fileURLToPath(new URL('./local/',import.meta.url));
 const index=z.int().min(0).max(16383);
@@ -38,11 +39,31 @@ async function compute(path,kind,options){
   }finally{clearTimeout(timer);await worker.terminate();}
 }
 
+// Reserve the entire set before writing any bytes. On failure only remove
+// files exclusively created by this request.
+async function writeOutputs(entries){
+  const created=[];
+  try{
+    for(const [path,content] of entries)created.push({path,content,handle:await open(path,'wx')});
+    for(const {handle,content} of created)await handle.writeFile(content);
+    for(const {handle} of created)await handle.close();
+  }catch(e){
+    for(const {handle,path} of created){
+      await handle.close().catch(()=>{});
+      await unlink(path).catch(()=>{});
+    }
+    throw e;
+  }
+}
+
 async function diagnose(kind,a,activePmx){
-  const {pid,revision,path,reportPath,...options}=a;
+  const {pid,revision,path,reportPath,outputPath,bakePath,...options}=a;
   if(path&&(pid!==undefined||revision!==undefined))throw new Error('读取磁盘副本时不能同时传 pid 或 revision。');
   const output=reportPath&&await validatePath(reportPath,['.html'],true);
-  if(output && await exists(output))throw new Error('报告路径已存在，请使用新文件名。');
+  const pmx=(outputPath||bakePath)&&await validatePath(outputPath||bakePath,['.pmx'],true);
+  const vmd=bakePath&&await validatePath(pmx.slice(0,-4)+'.vmd',['.vmd'],true);
+  for(const target of [pmx,vmd,output])if(target&&await exists(target))throw new Error('输出路径已存在，请使用新文件名。');
+  if(options.motionPath)options.motionPath=await validatePath(options.motionPath,['.vmd']);
   let source,folder,snapshot,reply;
   try{
     if(path){
@@ -56,13 +77,15 @@ async function diagnose(kind,a,activePmx){
       snapshot=await validatePath(join(folder,'snapshot.pmx'),['.pmx'],true);
       await activePmx({pid:info.pid,revision:info.revision,path:snapshot},'export');
     }
-    reply=await compute(snapshot||source.path,kind,{...options,reportPath:!!output});
+    reply=await compute(snapshot||source.path,kind,{...options,reportPath:!!output,bakePath:!!bakePath});
+    if(snapshot&&pmx&&(await activePmx({pid:source.pid},'summary')).revision!==source.revision)
+      throw new Error('编辑器模型已变化，请重新读取 revision。');
   }finally{
     if(snapshot)await unlink(snapshot).catch(e=>{if(e.code!=='ENOENT')throw e;});
     if(folder)await rmdir(folder);
   }
-  if(output)await writeFile(output,reply.html,{flag:'wx'});
-  return {source,...reply.result,reportPath:output};
+  await writeOutputs([[pmx,reply.output],[vmd,reply.vmd],[output,reply.html]].filter(([path])=>path));
+  return {source,...reply.result,reportPath:output,outputPath:pmx,outputMotionPath:vmd};
 }
 
 export function registerCollisions({tool,pid,revision,file,dest,activePmx}){
@@ -71,11 +94,46 @@ export function registerCollisions({tool,pid,revision,file,dest,activePmx}){
     reportPath:dest.optional().describe('可选。新建离线 3D 报告 .html，内含模型几何或刚体轨迹，不能覆盖。'),
     limit:z.int().min(1).max(100).default(20)
   };
+  const timing={start:frame.default(0),end:frame.optional().describe('含结束帧，默认到 VMD 最后一个模型关键帧。最多 1800 帧。'),
+    ik:z.boolean().default(true).describe('启用限次 CCD 近似 IK。')};
+  const epsilon=z.number().min(1e-8).max(.1).default(1e-5);
+  const comparison={materials:ids(4096).describe('只检查涉及这些材质索引的面片。省略时自动扫描全部可用材质。'),
+    against:ids(4096).describe('与 materials 对比的另一组材质索引，索引从 0 开始。'),
+    includeHidden:z.boolean().default(false),includeCoplanar:z.boolean().default(false),epsilon};
+  const garment={...common,...timing,motionPath:file.optional().describe('可选的模型 VMD。省略时使用静止姿态。'),
+    pins:z.array(z.int().min(0).max(1999999)).max(60000).optional().describe('要固定的 PMX 全局顶点索引。跨材质共享点始终固定。'),
+    side:z.enum(['auto','normal','flip']).default('auto').describe('碰撞面外侧方向。auto 参考顶点法线，normal 使用面绕序，flip 反转面绕序。')};
+  const perUnit=z.number().min(0).max(1);
+  const selection=ids(4096).unwrap();
+  tool('pmx_detect_motion_clipping','读取模型 VMD，逐帧蒙皮后检测穿模，返回每帧交叉数、首次和峰值帧、面片与材质对，可生成离线动画报告。默认只检查不同材质。',
+    {...common,...comparison,...timing,motionPath:file,includeSelf:z.boolean().default(false)},a=>{
+      if(a.against&&!a.materials)throw new Error('指定 against 时还需指定 materials。');
+      return diagnose('motion',a,activePmx);
+    });
+  tool('pmx_repair_clipping','自动向外调整指定衣物材质的顶点，复查静态或整段动作。默认预演。仅在总交叉数减少且每帧均不增加时，凭 planId、apply 和 outputPath 新建 PMX，原文件和编辑器保持不变。',
+    {...garment,materials:selection,against:selection,epsilon,margin:z.number().min(.00001).max(5).default(.04),
+      maxDisplacement:z.number().min(.00001).max(50).default(.5),smoothing:perUnit.default(.35),
+      passes:z.int().min(1).max(10).default(3),apply:z.boolean().default(false),
+      planId:z.string().regex(/^[0-9a-f]{64}$/).optional(),outputPath:dest.optional()},a=>{
+      if(a.materials.some(i=>a.against.includes(i)))throw new Error('修复和碰撞材质不能重叠。');
+      if(a.apply&&(!a.planId||!a.outputPath||(!a.path&&!a.revision)))throw new Error('导出需要预演的 planId、新 outputPath 和编辑器 revision 或原始 path。');
+      if(!a.apply&&(a.outputPath||a.planId))throw new Error('预演时请省略 outputPath 和 planId。');
+      return diagnose('repair',a,activePmx);
+    });
+  tool('pmx_simulate_cloth','用 XPBD 解算三角网格布料。指定 materials 或 PMX 2.1 的 softBody。支持 VMD 固定点、动态碰撞面 against、重力、风、自碰撞和离线回放。可用 bakePath 新建成对 PMX 和 VMD。',
+    {...garment,materials:ids(4096),softBody:index.optional(),against:ids(4096),
+      bakePath:dest.optional().describe('新 PMX 路径，同时新建同名 VMD。通过逐帧顶点表情回放布料。'),
+      substeps:z.int().min(1).max(16).default(6),iterations:z.int().min(1).max(40).default(10),
+      gravity:vector(1000).default([0,-98,0]),wind:vector(1000).default([0,0,0]).describe('恒定风加速度，PMX 单位每秒平方。'),
+      floorY:z.number().min(-100000).max(100000).optional(),mass:z.number().positive().max(100000).optional(),
+      thickness:z.number().positive().max(10).optional(),contactRange:z.number().min(0).max(10).default(.1),
+      damping:perUnit.optional(),friction:perUnit.default(.2),selfCollision:z.boolean().default(false),
+      stretchCompliance:z.number().min(0).max(100).optional(),bendCompliance:z.number().min(0).max(100).optional()},a=>{
+      if(!!a.materials===(a.softBody!==undefined))throw new Error('请指定 materials 或 softBody 中的一项。');
+      return diagnose('cloth',a,activePmx);
+    });
   tool('pmx_detect_clipping','自动检测静态 PMX 网格穿模，返回相交材质对、三角面、顶点索引和交线。默认含同材质自相交，排除透明材质和单纯接触。共面重叠可另计。支持可旋转的本地 3D 报告。',
-    {...common,materials:ids(4096).describe('只检查涉及这些材质索引的面片。省略时自动扫描全部可用材质。'),
-      against:ids(4096).describe('与 materials 对比的另一组材质索引，索引从 0 开始。'),includeSelf:z.boolean().default(true),
-      includeHidden:z.boolean().default(false),includeCoplanar:z.boolean().default(false),
-      epsilon:z.number().min(1e-8).max(0.1).default(1e-5)},a=>{
+    {...common,...comparison,includeSelf:z.boolean().default(true)},a=>{
       if(a.against&&!a.materials)throw new Error('指定 against 时还需指定 materials。');
       return diagnose('clipping',a,activePmx);
     });
