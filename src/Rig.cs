@@ -260,9 +260,10 @@ namespace MmdPmx {
         Check(bodies+joints>0,"No physics targets");
         return new{bodies=bodies,joints=joints};
     }
-    object RigEdit(Map r,IPXPmx m,string rev){
+    object PlannedEdit(Map r,IPXPmx m,string rev){
         object plan;
         switch(r.S("op")){
+          case "batch":plan=BatchEdit(m,r);break;
           case "weights":plan=EditWeights(m,r);break;
           case "bind":plan=AutoBind(m,r);break;
           case "rigid":plan=Rebuild(m,r);break;

@@ -62,6 +62,12 @@ try{
   if(pmx.length===1){
     const data=await call('pmx_summary',{pid:pmx[0].pid});
     report.pmx={vertices:data.counts.vertices,triangles:data.counts.triangles,plugin:pmx[0].version};
+    if(process.env.PMX_PID && pmx[0].version==='1.2.0'){
+      const audit=await call('pmx_audit',{pid:pmx[0].pid,onlyProblems:true,limit:1});
+      assert.equal(audit.revision,data.revision);
+      assert.deepEqual(audit.counts,data.counts);
+      report.pmx.audit={geometryErrors:audit.geometry.errors,textureIssues:audit.textures.matched};
+    }
     if(process.env.RAY_PROFILE){
       const preview=await call('pmx_ray_materials',{pid:pmx[0].pid,revision:data.revision,profile:process.env.RAY_PROFILE});
       assert(!preview.applied);

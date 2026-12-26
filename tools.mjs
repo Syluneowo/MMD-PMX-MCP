@@ -4,16 +4,18 @@ import {registerSync} from './sync.mjs';
 import {registerVideo} from './video.mjs';
 import {registerEffects} from './effects.mjs';
 import {registerRay} from './ray.mjs';
+import {registerModel} from './model.mjs';
 import {win32 as path} from 'node:path';
-import {stat, realpath} from 'node:fs/promises';
+import {validatePath} from './paths.mjs';
 import {randomUUID} from 'node:crypto';
 import {setTimeout as sleep} from 'node:timers/promises';
 import {choose,desktop,pmxCall} from './ipc.mjs';
 import {saveVmd,frame,vmdInput} from './vmd.mjs';
 
+export {validatePath};
 const pid=z.int().positive().optional().describe('仅一个实例时可省略，多个时先调用 bridge_status');
 const file=z.string().min(4).max(248).describe('现有本地文件的绝对路径');
-const revision=z.string().regex(/^[a-f0-9]{64}$/).describe('必须使用刚从 pmx_summary 或 pmx_list 读取的 revision');
+const revision=z.string().regex(/^[a-f0-9]{64}$/).describe('使用 pmx_summary、pmx_audit、pmx_list 或最近一次编辑返回的最新 revision');
 const dest=z.string().min(7).max(248).describe('新文件绝对路径，文件夹必须已存在。禁止覆盖');
 const index=z.int().min(0);
 const modelTypes=['.pmd','.pmx'];
@@ -24,36 +26,26 @@ function tool(name,description,fields,run,readOnly=false) {
   const inputSchema=z.toJSONSchema(schema,{target:'draft-7',io:'input'});
   delete inputSchema.$schema;
   tools.set(name,{spec:{name,description,inputSchema,annotations:{
-    readOnlyHint:readOnly,destructiveHint:!readOnly && !['pmx_open','mmd_open','pmx_select','mmd_seek','mmd_view','vmd_create','pmx_export_copy'].includes(name),
+    readOnlyHint:readOnly,destructiveHint:!readOnly && !['pmx_open','mmd_open','pmx_select','mmd_seek','mmd_view','vmd_create','pmx_export_copy','pmx_export_bundle'].includes(name),
     openWorldHint:false
   }},schema,run});
 }
 
-export async function validatePath(input,extensions,output=false) {
-  if(!/^[A-Za-z]:[\\/]/.test(input)||input.length>248||/[<>:"|?*\x00-\x1f]/.test(input.slice(2))
-    ||input.slice(3).split(/[\\/]/).some(x=>!x||/[. ]$/.test(x)||/^(con|prn|aux|nul|com[0-9]|lpt[0-9])(\.|$)/i.test(x)))
-    throw new Error('请使用本地盘符开头的绝对路径，不支持网络路径、特殊设备或父目录。');
-  const normalized=path.normalize(input);
-  const ext=path.extname(normalized).toLowerCase();
-  if(!extensions.includes(ext))throw new Error('支持的文件类型为 '+extensions.join('、'));
-  const actual=await realpath(output?path.dirname(normalized):normalized);
-  if(!/^[A-Za-z]:\\/.test(actual))throw new Error('不接受网络目标。');
-  const info=await stat(actual);
-  if(output) {
-    if(!info.isDirectory()) throw new Error('输出目录不存在。');
-    const target=path.join(actual,path.basename(normalized));
-    if(target.length>248)throw new Error('输出路径过长。');
-    return target;
-  }
-  if(!info.isFile()||info.size===0||path.extname(actual).toLowerCase()!==ext||actual.length>248)throw new Error('文件无效或路径过长。');
-  return actual;
-}
 async function getState(id) {
   return desktop({op:'state',pid:id});
 }
-async function checkPmx(id){
+const versions=['1.0.0','1.1.0','1.1.1','1.2.0'];
+const minimumVersion={
+  weights:'1.1.0',bind:'1.1.0',rigid:'1.1.0',physics:'1.1.0',audit:'1.2.0',batch:'1.2.0'
+};
+export function requirePlugin(hello,id,minimum='1.0.0'){
+  if(hello.pid!==id||!hello.x64||!versions.includes(hello.version))throw new Error('PMXEditor 插件版本或实例不匹配。');
+  if(!versions.includes(minimum)||versions.indexOf(hello.version)<versions.indexOf(minimum))
+    throw new Error('此功能需要 PMXEditor 插件 '+minimum+' 或更高版本。请更新插件后另开实例。');
+}
+async function checkPmx(id,minimum){
   const hello=await pmxCall(id,{op:'ping'});
-  if(hello.pid!==id||!hello.x64 || !['1.0.0','1.1.0','1.1.1'].includes(hello.version))throw new Error('PMXEditor 插件版本或实例不匹配。');
+  requirePlugin(hello,id,minimum);
   return hello;
 }
 async function inspect(app){
@@ -83,9 +75,7 @@ async function launch(app,options){
 }
 async function activePmx({pid:id,...args},op) {
   id=await choose('pmx',id);
-  const hello=await checkPmx(id);
-  if(hello.version==='1.0.0' && ['weights','bind','rigid','physics'].includes(op))throw new Error('此实例仍在使用 1.0 插件，请另开 PMXEditor 实例。');
-  if(args.mmdCompatible && hello.version!=='1.1.1')throw new Error('MMD 兼容导出需另开使用 1.1.1 插件的 PMXEditor。');
+  await checkPmx(id,args.mmdCompatible?'1.1.1':minimumVersion[op]);
   return pmxCall(id,{op,...args});
 }
 async function mmdOp(op,{pid:id,...args}){
@@ -143,7 +133,7 @@ tool('pmx_edit','只改编辑器内存，不写原文件。每项支持 name、n
    return activePmx(a,'edit');
  });
 tool('pmx_undo','仅撤销最后一次由桥接插件完成且此后未改变的编辑。必须先检查 pmx_summary.undoAvailable。',{pid,revision},a=>activePmx(a,'undo'));
-tool('pmx_export_copy','将当前内存模型另存为新 PMX，保留编辑器原路径。不会复制贴图，建议与原文件放在同一目录。',
+tool('pmx_export_copy','将当前内存模型另存为新 PMX，保留编辑器原路径。不会复制贴图，建议与原文件放在同一目录。跨目录并携带贴图请用 pmx_export_bundle。',
  {pid,revision,path:dest,mmdCompatible:z.boolean().default(false)},async a=>activePmx({...a,path:await validatePath(a.path,['.pmx'],true)},'export'));
 
 tool('mmd_open','启动十周年 64 位 MMD 空场景。已有窗口时只有 newInstance=true 才另开实例。',{newInstance:z.boolean().default(false)},a=>launch('mmd',a));
@@ -172,6 +162,7 @@ tool('pmx_to_mmd','将 PMXEditor 当前模型含未保存改动导出为同目�
 tool('vmd_create','新建线性插值的 VMD 文件。使用 30 fps。模型动作传 modelName 和 bones 或 morphs，四元数顺序 xyzw。相机动作只传 camera，distance 使用 VMD 有符号距离，通常为负数，旋转为 VMD XYZ 角度。两种动作分开写。不会覆盖。',
  {path:dest,...vmdInput},async ({path:p,...options})=>saveVmd(await validatePath(p,['.vmd'],true),options));
 
+registerModel({tool,pid,revision,activePmx});
 registerRig({tool,pid,revision,activePmx});
 registerSync({tool,pid,revision,checkPmx});
 registerVideo({tool,pid,dest,file,validatePath,getState});

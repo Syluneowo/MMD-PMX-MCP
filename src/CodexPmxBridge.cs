@@ -22,7 +22,7 @@ namespace MmdPmx {
  public sealed partial class CodexPmxBridge : PEPluginClass {
     public override string Name {get{return "Codex PMX Bridge";}}
     public override string Description {get{return "Local same-user bridge for Codex. No TCP listener.";}}
-    public override string Version {get{return "1.1.1";}}
+    public override string Version {get{return "1.2.0";}}
     public CodexPmxBridge() { m_option=new PEPluginOption(true,false,Name); }
     readonly object sync = new object();
     Control ui;
@@ -203,6 +203,13 @@ namespace MmdPmx {
             case "materials.diffuse":
                 var col=Vector(changes,key,4,0,1);
                 m.Material[i].Diffuse=new V4(col[0],col[1],col[2],col[3]);break;
+            case "materials.alpha":
+                Check(!changes.ContainsKey("diffuse"),"Use either alpha or diffuse");
+                var rgb=m.Material[i].Diffuse;
+                m.Material[i].Diffuse=new V4(rgb.X,rgb.Y,rgb.Z,Number(changes,key,1,0,1));break;
+            case "materials.texture":m.Material[i].Tex=TextureName(changes,key);break;
+            case "materials.sphere":m.Material[i].Sphere=TextureName(changes,key);break;
+            case "materials.toon":m.Material[i].Toon=TextureName(changes,key);break;
             case "materials.edge":m.Material[i].Edge=Toggle(changes,key);break;
             case "materials.doubleSided":m.Material[i].BothDraw=Toggle(changes,key);break;
             case "bones.name":m.Bone[i].Name=s;break;
@@ -237,6 +244,7 @@ namespace MmdPmx {
         if(m==null)throw new InvalidOperationException("No PMX model is available");
         var rev=Revision(m);
         if(op=="summary")return Summary(m,rev);
+        if(op=="audit")return Audit(m,rev,req.Flag("geometry"));
         string part=req.S("section","model");
         int count=Count(m,part);
         if(op=="list") {
@@ -247,7 +255,7 @@ namespace MmdPmx {
             return new {pid=pid,section=part,revision=rev,total=count,items=rows};
         }
         if(rev!=req.S("revision"))throw new InvalidOperationException("Model changed. Read pmx_summary and review the latest revision.");
-        if(new[]{"bind","weights","rigid","physics"}.Contains(op))return RigEdit(req,m,rev);
+        if(new[]{"batch","bind","weights","rigid","physics"}.Contains(op))return PlannedEdit(req,m,rev);
         if(op=="export"){
             string preview=req.S("previewTag");
             if(preview!=null || req.Flag("mmdCompatible")){

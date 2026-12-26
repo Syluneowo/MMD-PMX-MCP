@@ -10,7 +10,7 @@ export function registerSync({tool,pid,checkPmx,revision}){
   tool('pmx_sync_start','将当前已保存过的 PMX 2.0 模型单向同步到新开的专用 MMD 预览窗口。每次更新重载模型，不保留动作。请勿在预览窗口编辑或保存工程。返回任务编号。',
     {pid,revision,intervalMs:z.int().min(750).max(60000).default(1800),minutes:z.int().min(1).max(480).default(60)},async a=>{
       const id=await choose('pmx',a.pid);
-      if((await checkPmx(id)).version!=='1.1.1')throw new Error('请另开使用 1.1.1 插件的 PMXEditor。');
+      await checkPmx(id,'1.1.1');
       const source=await pmxCall(id,{op:'summary'});
       if(!source.path||source.revision!==a.revision||source.pmxVersion!==2)throw new Error('需从有路径的 PMX 2.0 读取最新 revision。');
       return start('sync',{...a,pid:id,path:source.path});

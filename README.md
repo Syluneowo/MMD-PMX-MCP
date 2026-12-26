@@ -2,6 +2,8 @@
 
 服务名为 `mmd_pmx`，适配 Windows 上的 MikuMikuDance 十周年汉化版 x64 和 PMXEditor 0.2.5.7 x64。Codex 通过标准输入和输出启动服务。它不监听网络端口，也不需要额外的 API 密钥。
 
+**1.4.0** 新增[模型检查、批量修改和带贴图导出](#模型检查批量修改和带贴图导出)。已有用户更新仓库后，保留原来的 `settings.json`，重新编译并替换编辑器插件。用 `bridge_status` 确认目标进程报告 `version: "1.2.0"`。旧插件仍可使用原来支持的工具。
+
 ## 安装
 
 准备 Windows 64 位、Node.js 22 以上版本、Codex、MMD 十周年汉化版及 PMXEditor 0.2.5.7 x64。软件、模型、特效、运行库和第三方 SDK 均由使用者自行取得。本项目不附带这些文件。
@@ -28,6 +30,9 @@ node call.mjs bridge_status
 - “用 mmd_pmx 检查两个软件是否在线。没启动的帮我打开。”
 - “读取 PMXEditor 当前模型的材质、骨骼和表情数量，给我看一张 PmxView 预览。”
 - “列出所有材质及贴图名，先告诉我哪几项是头发，先别改。”
+- “检查模型的尺寸、权重和缺失贴图，列出每张缺图用在哪些材质上。”
+- “把 0 和 1 号材质的透明度都改成 0.6，保留 RGB。先预演，等我确认。”
+- “把当前修改过的模型和用到的贴图一起打包到指定的新文件夹，保留相对路径。”
 - “把选中材质的透明度改成 0.6，保留 RGB，给我看效果。不要覆盖文件。”
 - “把当前模型另存成一份新 PMX，加载到 MMD，保留原工程里的模型。”
 - “给编辑器里的模型开一个 15 分钟的 MMD 同步预览，告诉我新窗口的 PID。”
@@ -43,13 +48,13 @@ node call.mjs bridge_status
 - 启动时请使用两个 64 位程序。PMXEditor 插件随 64 位编辑器自动启动。MMD 通过现有窗口控件和文件拖放工作，无须替换汉化、MMEffect 或显卡 DLL。
 - PMXEditor 设置和数据读取走 PEPlugin 接口。模型名、注释和对话框是外部文本，只用于显示。只加载可信的本地模型和动作。模型数据会作为工具结果返回给 Codex，预览仅在调用时产生。
 - PMXEditor 的修改先进入内存。先读最新的 `revision` 再编辑。若在此期间手动修改了模型，重新读取并复核，不要直接重试。仅当 `undoAvailable` 为真时，才可撤销上次桥接编辑。
-- 导出只新建文件，目标文件夹须已存在。使用原模型目录能保留相对贴图路径。导出到其他目录时需要一并安排贴图。当前工具不复制贴图。
+- `pmx_export_copy` 和 `pmx_to_mmd` 只新建 PMX，目标文件夹须已存在。跨目录携带贴图时用 `pmx_export_bundle`，它会在已有父目录下创建一个新文件夹。
 - `pmx_to_mmd` 会把当前模型快照写入新 PMX，再加载为 MMD 的独立模型。它不替换同名模型，也不会实时同步之后的修改。保存 PMM 后请保留它引用的新 PMX。MMD 添加失败时副本仍可使用。
 - MMD 读数来自可见控件。相机槽为 0。模型槽从 1 开始。播放时帧输入框可能暂时显示起始位置，可停播后定位和复核。缩放、版本或插件改动若改变控件布局，服务可能要求重新确认。
 - VMD、VPD 会影响目标时间线。先确认帧号和目标槽位，再载入。仅模型信息弹窗支持按标识确认或取消，其他弹窗需在 MMD 中处理。投递成功且未能确认的结果标为 `sent_unverified`，应跳转到已知帧核对读数。
 - 本地实测使用随 MMD 附带的 AutoLuminous 示例和自动生成的复杂角色。实际效果取决于模型和软件版本。
 
-## 34 个工具
+## 37 个工具
 
 | 工具 | 能做什么 |
 |---|---|
@@ -73,6 +78,47 @@ node call.mjs bridge_status
 | `mmd_model_prompt` | 按本次模型对话框的标识确认或取消 |
 | `vmd_create` | 写入新的线性插值相机 VMD 或骨骼、表情 VMD。按 30 fps 设计，名称需能用 CP932 表示，骨骼四元数顺序为 xyzw |
 
+### 模型检查、批量修改和带贴图导出
+
+这三项功能需要编辑器插件 1.2.0。先用 `bridge_status` 确定编辑器 PID，再用 `pmx_audit` 或 `pmx_summary` 读取最新的 `revision`。编辑和打包都默认预演。预演成功后检查结果，确认时保持其他参数不变，增加 `apply: true`。
+
+| 工具 | 作用 |
+|---|---|
+| `pmx_audit` | 只读检查内存模型和磁盘上的贴图，返回尺寸、错误和警告、贴图用途与 revision |
+| `pmx_batch_edit` | 一次提交 1 至 100 项模型、材质、骨骼和表情修改，返回每项的修改前后值 |
+| `pmx_export_bundle` | 将当前内存快照及引用的贴图复制到新文件夹，保持相对路径，校验后再发布 |
+
+**定位问题**  `geometry.bounds` 给出全部有限顶点的包围盒，单位沿用模型坐标。检查包括坐标、法线和 UV 异常，权重越界、总和偏差超过 0.0001、缺骨或重复影响骨，未使用顶点、零面积三角面、骨骼父级循环、骨骼及表情的空名或重名，以及无效的关节两端。每种问题给出总数和最多 8 个从 0 开始的索引。三角面按材质顺序连续编号。检查范围是编辑器成功载入的内存模型，不含碰撞模拟、穿模或贴图解码检查。
+
+`textures` 按引用路径去重。每项列出 `useCount` 和前 16 个使用它的材质索引及通道。`onlyProblems: true` 只显示缺失或受限的贴图。用 `offset`、`limit` 翻页，默认每页 25 项，最多 100 项。扫描上限为 4096 个材质。
+
+| 贴图状态 | 含义 |
+|---|---|
+| `ready` | 找到非空的本地贴图文件 |
+| `builtin` | 仅 Toon 通道引用根目录的 `toon01.bmp` 至 `toon10.bmp`，本地无同名文件，按共享 Toon 处理 |
+| `missing` | 相对路径有效，但文件缺失 |
+| `blocked` | 模型未保存、路径不安全、文件为空、无法访问或不支持该扩展名 |
+
+**批量修改**  例如下面是 `pmx_batch_edit` 的 `edits` 数组。调用时另传 `pid` 和 `revision`。检查 `plan` 中每行的 `before` 和 `after`。同一对象的修改写在同一行，任一行校验失败时整批都不提交。
+
+```json
+[
+  {"section":"materials","index":0,"changes":{"alpha":0.6,"texture":"tex/color.png"}},
+  {"section":"materials","index":1,"changes":{"alpha":0.6,"edge":false}},
+  {"section":"morphs","index":0,"changes":{"nameEn":"Smile"}}
+]
+```
+
+- 与 `pmx_edit` 相同的字段均可使用。`model` 省略索引，其他分区必须传 `index`。单次请求最多 64000 字节。
+- `alpha` 保留 RGB，不能同时传 `diffuse`。`texture`、`sphere` 和 `toon` 接受模型目录内的相对路径。替换前会检查文件，传空字符串可清除对应引用。替换球面贴图不会切换球面混合模式。
+- 应用后用返回的新 `revision` 继续操作。当 `model.undoAvailable` 为真且模型未再改变时，可调用一次 `pmx_undo` 撤销整批。无实际变化时返回 `changed: false` 和 `applied: false`。
+
+**打包交接**  给 `pmx_export_bundle` 传 `pid`、`revision` 和尚不存在的绝对目录 `directory`。父目录必须已存在，模型必须有源路径。预演返回目标 `path`、贴图总字节数 `textures.bytes` 和 `ready`。此处的 `ready` 只反映打包条件，几何问题请单独查看 `pmx_audit`。需要在十周年版 MMD 打开时，对 PMX 2.0 传 `mmdCompatible: true`。
+
+只复制材质引用的 PNG、BMP、JPG、JPEG、TGA、DDS、SPA、SPH。保留原来的子目录结构，忽略未引用的文件、外部特效和工程文件。缺图、绝对路径、父目录、目录联接、符号链接或其他受限引用会阻止打包。可先把需要的文件放进模型目录，再用批量修改更新引用。
+
+应用时在目标旁的临时目录中复制文件，导出前重新核对模型版本，发布前复核贴图来源和副本的 SHA-256。成功后 `verifiedTextures` 是通过校验的文件数。模型 `revision` 不含外部贴图内容，预演后如替换了贴图，请重新检查。
+
 ### 蒙皮与物理
 
 | 工具 | 作用 |
@@ -88,7 +134,7 @@ node call.mjs bridge_status
 
 ### 独立预览与视频
 
-更新编辑器插件到 1.1.1 后使用。兼容副本要求 PMX 2.0，避免静默降级丢失 2.1 数据。常规 `pmx_export_copy` 仅在指定 `mmdCompatible: true` 时转换编码。
+独立预览需要编辑器插件 1.1.1 或 1.2.0。兼容副本要求 PMX 2.0，避免静默降级丢失 2.1 数据。常规 `pmx_export_copy` 仅在指定 `mmdCompatible: true` 时转换编码。
 
 | 工具 | 作用 |
 |---|---|
@@ -154,6 +200,8 @@ npm.cmd test
 ```
 
 编译结果在 bin 里。仅在更换插件时，保存并退出 PMXEditor，再将编译好的 CodexPmxBridge.dll 复制到上文的 User 文件夹。模型交接实测请用 `npm.cmd run test:live`，它会启动新的测试实例，在 local 下创建模型副本和测试报告，保留测试窗口以供检查。
+
+`npm.cmd test` 可在未启动 MMD 和编辑器的情况下运行。安装 1.2.0 插件后，`npm.cmd run test:model` 会用生成的机械角色和测试贴图打开两个独立 PMXEditor 实例、一个 MMD 实例，检查重名提示、批量预演与撤销、缺图拦截、打包、重新载入和原文件完整性。窗口会保留，报告位于 `local/model-*/report.json`。
 
 停用服务可执行 `codex mcp remove mmd_pmx`。若还要卸载编辑器插件，保存并关闭 PMXEditor 后，将 CodexPmxBridge.dll 移出 _plugin 文件夹即可。无需改动 MMD 本体。重新注册可执行下方命令。
 
