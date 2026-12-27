@@ -1,6 +1,6 @@
 {
   "name": "mmd-pmx-mcp",
-  "version": "1.8.0",
+  "version": "1.9.0",
   "private": true,
   "type": "module",
   "description": "Local MCP for MikuMikuDance and PMXEditor on Windows",
@@ -13,6 +13,7 @@
     "test": "node --test \"test/*.test.mjs\"",
     "test:deformation": "node test/deformation-live.mjs",
     "test:retarget": "node test/retarget-live.mjs",
+    "test:advanced": "node test/advanced-live.mjs",
     "test:collision": "node test/collision-live.mjs",
     "test:model": "node test/model-live.mjs",
     "test:live": "node test/live.mjs"

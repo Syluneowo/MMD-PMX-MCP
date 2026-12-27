@@ -8,13 +8,13 @@ const ball=[[1,0],[.866,.5],[.5,.866],[0,1],[-.5,.866],[-.866,.5],[-1,0]];
 const shell=[[1,0],[.94,.62],[.72,.91],[.42,1],[-.5,.97],[-.8,.82],[-.96,.54],[-1,0]];
 const rim=[[1,0],[1,.83],[.66,1],[-.66,1],[-1,.83],[-1,0]];
 
-function suit(scout,compact=false){
+function suit(scout,compact=false,sleeves){
   const name=compact?'Rover':scout?'Scout':'Pilot',leg=scout?4.5:3,ankle=scout?1.05:.7,h=2*leg+ankle;
   const angle=(scout?38:0)*rad,upper=scout?2.45:2.15,lower=scout?2.2:1.95;
   const palette={
     Enamel:compact?[.38,.25,.82]:scout?[.025,.57,.51]:[.95,.26,.055],Porcelain:[.85,.91,.91],
     Joint:[.065,.10,.16],Alloy:[.22,.32,.41],Glass:[.009,.025,.055],
-    Signal:scout?[1,.64,.12]:[.13,.96,1]
+    Signal:scout?[1,.64,.12]:[.13,.96,1],Bezel:[.014,.032,.055],Amber:[1,.4,.018]
   };
   const bones=[],vertices=[],groups=new Map();
   function bone(en,jp,parent,p,tail){
@@ -23,10 +23,13 @@ function suit(scout,compact=false){
   }
   // Revolve a top-to-bottom profile around local Y. A single vertex at each
   // pole closes the surface without zero-area triangles or a duplicated seam.
-  function part(b,mat,[x,y,z],[rx,ry,rz],profile=ball,turn=0,n=12){
+  function part(b,mat,[x,y,z],[rx,ry,rz],profile=ball,turn=0,n=12,face=0){
     if(!groups.has(mat))groups.set(mat,[]);
     const triangles=groups.get(mat),c=Math.cos(turn),s=Math.sin(turn);
-    const rotate=(a,b,d)=>[c*a-s*b,s*a+c*b,d];
+    const rotate=(a,b,d)=>{
+      if(face)[b,d]=[-face*d,face*b]; // Turn local +Y toward the front or back.
+      return [c*a-s*b,s*a+c*b,d];
+    };
     let last;
     for(const [i,[v,r]] of profile.entries()){
       const [top,tr]=profile[i-1]??profile[i],[bottom,br]=profile[i+1]??profile[i];
@@ -49,10 +52,32 @@ function suit(scout,compact=false){
   }
   // Limbs are rigid pieces separated by spherical bearings. Every vertex is
   // BDEF1, so the two rigs also give an exact check on transformed positions.
-  function sleeve(b,mat,start,end,r,profile=shell){
+  function sleeve(b,mat,start,end,r,profile=shell,n=10){
     const [x,y,z]=b.p,[dx,dy]=b.tail,t=(start+end)/2;
     part(b,mat,[x+t*dx,y+t*dy,z],[r,Math.hypot(dx,dy)*(end-start)/2,r],
-      profile,Math.atan2(dx,-dy),10);
+      profile,Math.atan2(dx,-dy),n);
+  }
+  function segmented(b,forearm){
+    const [x,y,z]=b.p,[dx,dy]=b.tail,length=Math.hypot(dx,dy),turn=Math.atan2(dx,-dy);
+    const start=forearm ? .26 : .44,end=length-(forearm ? .23 : .27),pitch=(end-start)/5;
+    const radii=forearm?[.44,.46,.47,.45,.42]:[.49,.48,.47,.46,.45];
+    const bevel=[[1,0],[1,.86],[.88,.96],[.66,1],[-.66,1],[-.88,.96],[-1,.86],[-1,0]];
+    const bands=[];
+    sleeves.set(b.id,bands);
+    for(const [i,r] of radii.entries()){
+      // Each closed collar, its lens and its reverse-side vents turn as one.
+      // Narrow dark spacers occupy the gaps without bridging adjacent rings.
+      const a=start+i*pitch,t=(a+pitch/2)/length,first=vertices.length;
+      if(i)sleeve(b,'Joint',(a-.016)/length,(a+.016)/length,r-.04,rim,24);
+      const cap=i===0||i===4;
+      sleeve(b,cap!==forearm?'Enamel':'Porcelain',(a+.018)/length,(a+pitch-.018)/length,r,bevel,24);
+      const center=(depth,u=t)=>[x+u*dx,y+u*dy,z+depth];
+      part(b,'Bezel',center(-r+.018),[.204,.068,.125],bevel,turn,20,-1);
+      part(b,'Amber',center(-r-.05),[.151,.035,.086],shell,turn,20,-1);
+      for(const sign of [-1,1])
+        part(b,'Joint',center(r-.012,t+sign*.055/length),[.159,.037,.031],rim,turn,14,1);
+      bands.push({t,first,end:vertices.length});
+    }
   }
   const root=compact?null:bone('Root','全ての親',null,[0,0,0],[0,.8,0]);
   const center=compact?null:bone('Center','センター',root,[0,h,0],[0,0,-1]);
@@ -87,11 +112,17 @@ function suit(scout,compact=false){
     const hand=limb('Hand','手首',fore,tip(fore),armOffset(1.08));
     sleeve(shoulder,'Alloy',.12,1,.38);
     part(arm,'Joint',arm.p,[.59,.59,.59]);
-    sleeve(arm,'Porcelain',.12,.93,.47);
-    sleeve(arm,'Enamel',.16,.44,.52,rim);
+    if(sleeves)segmented(arm,false);
+    else{
+      sleeve(arm,'Porcelain',.12,.93,.47);
+      sleeve(arm,'Enamel',.16,.44,.52,rim);
+    }
     part(fore,'Joint',fore.p,[.39,.39,.39]);
-    sleeve(fore,'Enamel',.10,.94,.45);
-    sleeve(fore,'Porcelain',.67,.83,.47,rim);
+    if(sleeves)segmented(fore,true);
+    else{
+      sleeve(fore,'Enamel',.10,.94,.45);
+      sleeve(fore,'Porcelain',.67,.83,.47,rim);
+    }
     part(hand,'Joint',hand.p,[.335,.335,.335]);
     sleeve(hand,'Alloy',.1,1.1,.41);
     const [tx,ty]=armOffset(.49);
@@ -134,7 +165,8 @@ function encodePmx(name,bones,vertices,groups,palette,compact){
   int(0);int(groups.size);
   for(const [mat,indices] of groups){
     const color=palette[mat],shine=mat==='Glass'?.48:.13;
-    label(mat);f(...color,1,shine,shine,shine,28,...color.map(x=>x*(mat==='Signal'?.86:.42)));
+    const ambient=mat==='Signal'||mat==='Amber' ? .86 : .42;
+    label(mat);f(...color,1,shine,shine,shine,28,...color.map(x=>x*ambient));
     byte(15);f(.02,.03,.05,1,.3);int(-1);int(-1);byte(0,1,0);text('');int(indices.length);
   }
   int(bones.length);
@@ -194,4 +226,9 @@ export function retargetFixture(){
 
 export function compactTarget(){
   return suit(true,true);
+}
+
+export function segmentedSuits(){
+  const sleeves=new Map();
+  return {source:suit(false),target:suit(true,false,sleeves),sleeves};
 }

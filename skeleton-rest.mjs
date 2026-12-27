@@ -72,6 +72,17 @@ export function restCorrections(source,target,pairs){
     const parent=pairs[a[i]],child=pairs[i];
     const src=direction(source.bones,parent.source,child.source);
     const dst=direction(target.bones,parent.target,child.target);
+    // A taller shoe changes the ankle-to-toe slope, not the intended
+    // pitch of the sole. Align the toe heading on the floor and preserve
+    // the source's animated roll and pitch relative to the target bind.
+    const joint=roles[a[i]];
+    if((joint==='leftFoot'||joint==='rightFoot')&&roles[i]===joint.replace('Foot','Toes')){
+      src.y=0;dst.y=0;
+      if(src.lengthSq()<1e-16||dst.lengthSq()<1e-16){
+        result.set(parent.target,new Quaternion());
+        continue;
+      }
+    }
     if(src.lengthSq()<1e-16||dst.lengthSq()<1e-16)continue;
     const rank=priority(roles[a[i]],roles[i]),best=groups.get(parent.target);
     if(best&&rank>best.rank)continue;

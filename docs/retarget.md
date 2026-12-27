@@ -37,6 +37,8 @@
 
 调用 `pmx_retarget_motion`。首次调用省略 `apply`、`planId` 和 `outputPath`。可选的 `reportPath` 会在预演时新建本地 HTML 报告。
 
+默认开启扭转分配、IK 限位与自动锁脚。目标骨架有多段捩骨或左右膝限位不同，或动作转换后有滑步时，先用 `pmx_inspect_rig` 查询骨骼索引，再按[进阶示例](advanced-motion.md)检查和调整参数。
+
 ```json
 {
   "sourcePath": "C:/Models/Pilot.pmx",

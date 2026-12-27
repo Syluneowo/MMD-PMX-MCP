@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {parsePmx} from '../pmx-reader.mjs';
-import {parseMotion} from '../motion.mjs';
+import {animator,parseMotion} from '../motion.mjs';
 import {makeVmd} from '../vmd.mjs';
 import {retargetReport} from '../retarget-report.mjs';
 import {garment} from './garment.mjs';
@@ -27,6 +27,7 @@ test('the same absolute frames drive two independent world-space skeletons',asyn
   const a=action('Form',1),b=action('Root',2);
   const html=await retargetReport(source,target,a,b,{pairs:[pair],scale:2,start:7,end:9});
   const r=payload(html);
+  assert(!Object.hasOwn(r,'diagnostics'));
   assert.deepEqual(r.frameNumbers,[7,8,9]);
   assert.deepEqual([r.start,r.end,r.step,r.scale],[7,9,1,2]);
   assert.deepEqual(r.source.bones[1],{index:1,name:'Rail',parent:0});
@@ -59,6 +60,25 @@ test('IK switches and mixed group morphs are evaluated without skinning vertices
   const r=payload(await retargetReport(source,target,a,b,{pairs:[pair],end:1}));
   assert.deepEqual(r.source.frames.map(f=>f.slice(3,6)),[[1,0,0],[0,1,0]]);
   assert.deepEqual(r.target.frames.map(f=>f.slice(0,3)),[[0,3,0],[1,3,0]]);
+});
+
+test('each IK limit mode replays the corresponding animator pose on both sides',async()=>{
+  const source=model(),target=model(),motion=action('Form',0);
+  // The goal is 120 degrees around Y, beyond the hinge and the Euler pole.
+  for(const [rig,max] of [[source,100],[target,110]]){
+    rig.bones[0].position=[0,0,0];
+    Object.assign(rig.bones[1],{position:[0,0,1],parent:0});
+    rig.bones.push({name:'Goal',position:[Math.sqrt(3)/2,0,-.5],layer:1,bits:32,parent:-1,
+      ik:{target:1,loops:1,angle:Math.PI,links:[{id:0,min:[0,0,0],max:[0,max*Math.PI/180,0]}]}});
+  }
+  for(const ikLimits of ['auto','legacy','off']){
+    const r=payload(await retargetReport(source,target,motion,motion,{pairs:[pair],ikLimits,end:0}));
+    for(const [rig,side] of [[source,r.source],[target,r.target]]){
+      const expected=animator(rig,motion,{ikLimits}).updateSkeleton(0)[1].point.toArray();
+      const actual=side.frames[0].slice(3,6);
+      assert(actual.every((v,i)=>Math.abs(v-expected[i])<1e-6));
+    }
+  }
 });
 
 test('sampling limits both frame count and combined bone count while retaining the last frame',async()=>{
@@ -106,4 +126,114 @@ test('invalid ranges and out-of-bounds correspondences never produce an unusable
   await assert.rejects(report({excluded:[-1]}),/索引/);
   await assert.rejects(report({ambiguous:[-1]}),/索引/);
   await assert.rejects(report({scale:NaN}),/比例/);
+  await assert.rejects(report({ikLimits:'disabled'}),/IK 限位模式/);
+});
+
+const contact={side:'left',start:7,end:20,ankle:1,
+  before:{peakDrift:.2,travel:.4,toeDrift:null,peakFrame:8},
+  after:{peakDrift:.1,travel:.3,toeDrift:0,peakFrame:14}};
+
+test('diagnostics only export whitelisted metrics and target bone indices',async()=>{
+  const source=model(),target=model(),motion=parseMotion(vmd);
+  target.bones.push({...target.bones[0],name:'Twist'});
+  const twist={start:1,end:0,helpers:[2]};
+  const extra={path:'private-only',peakStep:3,comment:'</script>'};
+  const html=await retargetReport(source,target,motion,motion,{pairs:[pair],start:7,end:20,
+    diagnostics:{...extra,limitedLinks:3,twists:[{...twist,...extra}],
+      contacts:[{...contact,...extra,before:{...contact.before,...extra},after:{...contact.after,...extra}}]}});
+  assert(!html.includes('private-only'));
+  const r=payload(html);
+  assert.deepEqual(r.diagnostics,{limitedLinks:3,contacts:[contact],twists:[twist]});
+  assert.deepEqual(r.frameNumbers,Array.from({length:14},(_,i)=>7+i));
+});
+
+test('downsampling keeps absolute peaks for both poses even with a full regular grid',async()=>{
+  const r=payload(await retargetReport(model(),model(),action('Form',1),action('Form',2),
+    {pairs:[pair],start:7,end:1205,diagnostics:{contacts:[contact,{...contact,side:'right'}]}}));
+  assert.equal(r.frameNumbers.length,600);
+  assert.equal(r.frameNumbers[0],7);assert.equal(r.frameNumbers.at(-1),1205);
+  assert(r.frameNumbers.every((f,i,a)=>!i||f>a[i-1]));
+  for(const frame of [8,14]){
+    const i=r.frameNumbers.indexOf(frame);
+    assert(i>=0);
+    assert.equal(r.source.frames[i][0],frame);
+    assert.equal(r.target.frames[i][0],2*frame);
+  }
+});
+
+test('the maximum diagnostic lists preserve endpoints and the largest peaks under budget',async()=>{
+  const motion=parseMotion(vmd),source=model(),target=model();
+  const helpers=Array.from({length:16},(_,i)=>i+2);
+  for(const id of helpers)target.bones.push({...target.bones[0],name:'Twist'+id});
+  for(let i=0;i<1000;i++)target.bones.push({...target.bones[0],name:'Extra'+i});
+  const twists=Array(256).fill({start:0,end:1,helpers});
+  const contacts=Array.from({length:512},(_,i)=>({...contact,start:3*i,end:3*i+2,
+    before:{...contact.before,peakFrame:3*i+1,peakDrift:i+1,travel:i+1},
+    after:{...contact.after,peakFrame:3*i+2}}));
+  const r=payload(await retargetReport(source,target,motion,motion,
+    {pairs:[pair],start:0,end:2000,diagnostics:{contacts,twists}}));
+  assert.deepEqual(r.diagnostics,{contacts,twists,limitedLinks:0});
+  const frames=r.frameNumbers;
+  assert.equal(frames.length,Math.floor(600000/(source.bones.length+target.bones.length)));
+  assert.equal(frames[0],0);assert.equal(frames.at(-1),2000);
+  assert(frames.every((f,i)=>!i||f>frames[i-1]));
+  assert(contacts.every(c=>frames.includes(c.before.peakFrame)));
+});
+
+test('invalid metrics, contact ranges, indices and overlong lists fail before replay',async()=>{
+  const source=model(),target=model(),motion=parseMotion(vmd);
+  source.bones.push({...source.bones[0],name:'OnlySource'});
+  const report=diagnostics=>retargetReport(source,target,motion,motion,{pairs:[pair],start:7,end:20,diagnostics});
+  const twist={start:0,end:1,helpers:[1]};
+  for(const data of [null,[],{contacts:{}},{twists:'private-only'},{contacts:Array(1)},
+    {contacts:Array(513).fill(contact)},{twists:Array(257).fill(twist)},
+    {twists:[{...twist,helpers:Array(17).fill(1)}]}])await assert.rejects(report(data),/诊断|接触/);
+  for(const limitedLinks of [-1,1.1,Infinity,NaN,'2',2**53])
+    await assert.rejects(report({limitedLinks}),/限位数量/);
+  for(const patch of [{side:'Left'},{start:6},{end:21},{start:10,end:9},{start:7.5},{end:NaN}])
+    await assert.rejects(report({contacts:[{...contact,...patch}]}),/接触区间/);
+  for(const field of ['before','after'])for(const patch of [
+    {peakDrift:Infinity},{peakDrift:-1},{travel:NaN},{travel:'1'},{travel:-.001},
+    {toeDrift:-1},{toeDrift:undefined},{toeDrift:Infinity},{peakFrame:6},{peakFrame:21},{peakFrame:8.5}
+  ])await assert.rejects(report({contacts:[{...contact,[field]:{...contact[field],...patch}}]}),/接触指标/);
+  for(const id of [-1,2,NaN,0.5,'0']){
+    await assert.rejects(report({contacts:[{...contact,ankle:id}]}),/索引/);
+    for(const patch of [{start:id},{end:id},{helpers:[id]}])
+      await assert.rejects(report({twists:[{...twist,...patch}]}),/索引/);
+  }
+});
+
+test('contact traces, twist shares and projected joint peaks are bounded and validated',async()=>{
+  const source=model(),target=model(),motion=parseMotion(vmd);
+  const report=diagnostics=>retargetReport(source,target,motion,motion,{pairs:[pair],start:7,end:20,diagnostics});
+  const row={bone:1,frames:3,peakDegrees:24.5,peakFrame:9};
+  const trace=Array.from({length:14},(_,i)=>[i*.02,i*.01,-1,0,2]);
+  const twist={start:0,end:1,helpers:[1],weights:[.25]};
+  const data=payload(await report({contacts:[{...contact,trace}],twists:[twist],projected:[{...row,path:'private'}]}));
+  assert.deepEqual(data.diagnostics.projected,[row]);
+  assert.deepEqual(data.diagnostics.contacts[0].trace,trace);
+  assert.deepEqual(data.diagnostics.twists[0].weights,[.25]);
+  for(const invalid of [[],trace.slice(1),Array(14),Array(14).fill([0,0,0,0,NaN]),
+      Array(14).fill([-1,0,0,0,0]),Array(14).fill([0,0,0,0,0,'private'])])
+    await assert.rejects(report({contacts:[{...contact,trace:invalid}]}),/曲线/);
+  for(const patch of [{bone:2},{frames:0},{frames:15},{peakFrame:21},{peakDegrees:181},{peakDegrees:NaN}])
+    await assert.rejects(report({projected:[{...row,...patch}]}),/限位|索引/);
+  for(const weights of [[-1],[Infinity],[],[.25,.75],[1.1]])
+    await assert.rejects(report({twists:[{...twist,weights}]}),/比例/);
+});
+
+test('turn traces preserve signed peaks during downsampling and reject invalid angle arrays',async()=>{
+  const source=model(),target=model(),motion=parseMotion(vmd);
+  const twist={start:0,end:1,helpers:[1],weights:[.6],peakDegrees:5,peakFrame:9};
+  const report=angles=>retargetReport(source,target,motion,motion,{pairs:[pair],start:7,end:1806,
+    diagnostics:{twists:[{...twist,angles}]}});
+  const angles=Array(1800).fill(0);
+  angles[112]=angles[113]=-245;angles[1777]=240;
+  const data=payload(await report(angles));
+  assert.ok(data.frameNumbers.includes(119));
+  assert.equal(data.diagnostics.twists[0].peakDegrees,-245);
+  assert.equal(data.diagnostics.twists[0].peakFrame,119);
+  assert.deepEqual(data.diagnostics.twists[0].angles,angles);
+  for(const invalid of [angles.slice(1),Array(1800),null,'bad',...['25',Infinity,NaN,1e8].map(a=>angles.with(2,a))])
+    await assert.rejects(report(invalid),/扭转/);
 });

@@ -2,9 +2,9 @@
 
 服务名为 `mmd_pmx`，适配 Windows 上的 MikuMikuDance 十周年汉化版 x64 和 PMXEditor 0.2.5.7 x64。Codex 通过标准输入和输出启动服务。它不监听网络端口，也不需要额外的 API 密钥。
 
-**1.8.0** 支持[自动匹配两套 PMX 骨架并重定向 VMD 动作](docs/retarget.md)。可以先对照两边的骨骼、动作和位移比例，再把动作另存为目标模型的 VMD。已有的逐帧穿模检查、自动修复与布料解算可直接使用这份新动作。
+**1.9.0** 在[骨架匹配和 VMD 重定向](docs/retarget.md)中加入[多段扭转骨、关节 IK 限位和脚底防滑](docs/advanced-motion.md)。可以先查目标骨架，在离线报告里逐段核对滑步，再另存为 VMD。导出的动作可接着用于逐帧穿模检查、修复和布料解算。
 
-从 1.5 至 1.7 系列升级时保留 `settings.json` 和 1.2.0 插件，更新源码，运行 `node build.mjs --desktop-only` 并重新连接 MCP 服务。从更早版本升级请先运行 `npm.cmd ci --ignore-scripts` 并按安装步骤重建。
+从 1.8.0 升级可保留 `settings.json`、桌面程序和 1.2.0 插件，更新源码并重新连接 MCP 服务。从 1.5 至 1.7 系列升级还需运行 `node build.mjs --desktop-only`。从更早版本升级请先运行 `npm.cmd ci --ignore-scripts` 并按安装步骤重建。
 
 ## 安装
 
@@ -37,6 +37,8 @@ node call.mjs bridge_status
 - “只检查裙子和腿的交叉，排除同一材质内部的交叠。先列出对应的材质索引。”
 - “先核对这份 VMD 的骨骼、表情和 IK 开关。列出失配和重名轨道，暂时不要改名。”
 - “自动把 Pilot 和 Scout 的骨架配对，列出不确定的关节。把 Pilot 的动作转给 Scout，先给我看双侧骨架对照，确认后另存 VMD。”
+- “检查 Atlas 的捩骨和膝盖限位，把 Pilot 的步行转过去。自动锁脚，先给我看最滑的一步和前后偏移量。”
+- “只锁左脚第 18 到 38 帧，左膝最多弯曲 45 度。右膝按原限位，导出前检查脚尖与鞋底。”
 - “用这段 VMD 检查第 0 到 120 帧，找出裙子第一次穿腿的帧和最严重的帧，生成可拖动的报告。”
 - “固定腰部，自动修复裙子，最大位移 0.5。先给我看修复前后对比，复查通过再另存为新 PMX。”
 - “让这块布跟随动作，用躯干做碰撞面，给我回放并烘焙出能配套加载的 PMX 和 VMD。”
@@ -64,7 +66,7 @@ node call.mjs bridge_status
 - VMD、VPD 会影响目标时间线。先确认帧号和目标槽位，再载入。仅模型信息弹窗支持按标识确认或取消，其他弹窗需在 MMD 中处理。投递成功且未能确认的结果标为 `sent_unverified`，应跳转到已知帧核对读数。
 - 本地实测使用随 MMD 附带的 AutoLuminous 示例和自动生成的复杂角色。实际效果取决于模型和软件版本。
 
-## 46 个工具
+## 47 个工具
 
 | 工具 | 能做什么 |
 |---|---|
@@ -138,7 +140,8 @@ node call.mjs bridge_status
 | `pmx_inspect_motion` | 核对动作轨道和区间，分页查询材质、权重、骨骼、表情、IK 和软体 |
 | `pmx_remap_motion` | 预演指定的骨骼、表情和 IK 开关改名，确认后导出新 VMD |
 | `pmx_match_skeleton` | 自动配对两套 PMX 的骨骼，列出依据、歧义和遗漏，估计动作位移比例 |
-| `pmx_retarget_motion` | 校正静止姿态和父骨层级，逐帧迁移动作，可输出离线对照报告和新 VMD |
+| `pmx_inspect_rig` | 分页查扭转骨、追加旋转、IK 控制器和限位、双腿骨骼与足部控制器 |
+| `pmx_retarget_motion` | 校正静止姿态和父骨层级，分配扭转、应用限位并稳定落脚点，可输出离线报告和新 VMD |
 | `pmx_detect_motion_clipping` | 逐帧蒙皮，按材质对定位连续穿模区间、峰值帧和交线 |
 | `pmx_repair_clipping` | 调整衣物的静止顶点，按同一动作复查，预演通过后可另存副本 |
 | `pmx_simulate_cloth` | 用 XPBD 解算布料，支持跟随骨骼的固定点、运动碰撞面、接触回放和成对烘焙 |
@@ -271,7 +274,21 @@ node call.mjs bridge_status
 2. 对 `pmx_retarget_motion` 传入同一组模型和配对参数，加上源动作 `motionPath`。可用 `reportPath` 新建 HTML，搜索、选中对应骨骼，在同一帧查看两边的姿势。报告包含骨骼名与运动坐标，请在分享前确认使用许可。
 3. 复核位移倍率、丢弃轨道及警告后，沿用计算参数，去掉已生成的 `reportPath`，加入 `apply: true`、本次 `planId` 和新的 `outputPath`。目标也可取自 PMXEditor 的 `pid` 和 `revision`。导出后用 `pmx_inspect_motion` 回读，再用新 VMD 检查穿模。
 
-源动作使用源 PMX 的本地骨名。仅有 VMD 时无法恢复原骨架。骨骼和表情轨道名受 CP932 的 15 字节限制，重名或无法写入的轨道请核对警告。姿势校正依赖关节方向，特殊扭转骨、IK 限位、骨骼表情和接触点可能需要手调。单次最多 1800 帧、50 万个采样骨骼键，源与目标的骨骼总数乘帧数最多 1200 万。
+源动作使用源 PMX 的本地骨名。仅有 VMD 时无法恢复原骨架。骨骼和表情轨道名受 CP932 的 15 字节限制，重名或无法写入的轨道请核对警告。单次最多 1800 帧、50 万个采样骨骼键，源与目标的骨骼总数乘帧数最多 1200 万。
+
+#### 扭转、IK 限位与锁脚
+
+先用 `pmx_inspect_rig` 查询 `twist`、`ik`、`legs` 三个分区。默认姿势重定向会识别同轴串联辅助骨，防止给追加旋转的跟随骨重复写键。可用 `twistChains` 指定目标骨号和比例，用 `ikOverrides` 按源或目标模型、控制骨和链骨指定 XYZ 限位，角度单位为度。
+
+默认 `footLock: "auto"` 根据源动作的脚踝高度、脚踝和脚尖速度判断接触。查看 `feet.contacts` 和报告中的「防滑诊断」，点击某段跳到校正前的峰值帧。若是冰面滑行、台阶或刻意垫脚，可用 `manual` 指定接触区间，或用 `off` 关闭。腿长、膝盖限位和重心位移上限都会影响可达性。请结合 `feet.maxError`、警告和实际鞋底蒙皮复核。
+
+运行 `npm.cmd run test:advanced`，进入新生成的 `local/advanced-*/`，可直接打开下列离线报告。参数和核对方法见[七步行走与多段扭转示例](docs/advanced-motion.md)。
+
+| 报告 | 目标模型 | 比较内容 |
+|---|---|---|
+| `Compare.html` | `Atlas.pmx` | 比较关闭锁脚的 `Uncorrected.vmd` 和自动校正的 `Atlas.vmd`。选左脚第 18 至 38 帧，打开脚部特写 |
+| `Limited.html` | `Atlas.pmx` | `Limited.vmd` 把左膝限制在 45° 以内。进入「扭转与 IK」，点击限位记录查看第 44 帧 |
+| `Roll.html` | `Relay.pmx` | 对比 `Rigid.vmd` 和 `Relay.vmd` 的袖筒扭转。用「扭转与 IK」查看第 54 帧的分配角，检查 `Excerpt.vmd` 从第 48 帧截取后的转向 |
 
 #### 逐帧检测
 
@@ -454,7 +471,7 @@ npm.cmd test
 
 `npm.cmd run test:deformation` 默认离线运行，生成[原创衣片样例](#动作检测与布料)。在 `local/deformation-*/` 下可对照改名后的 `Matched.vmd` 与原始 `Swatch.vmd`，查看 `motion`、`repair`、`cloth`、`segment` 四组 HTML 和 CSV，以及 `Swatch-fixed.pmx`、`Swatch-baked.pmx`、`Swatch-baked.vmd` 和 `results.json`。指定 `PMX_PID` 后还会只读测试 Courier 编辑器快照。`PMX_MOTION_CHECK=1` 可让 `node test/codex.mjs` 经本机已配置的 Codex 服务验证轨道检查、改名预演、逐帧检测、修复预演和布料解算。
 
-`PMX_RETARGET_CHECK=1` 可让 `node test/codex.mjs` 经本机已配置的服务验证配对、预演、报告、导出和 VMD 回读。与 `PMX_MOTION_CHECK` 可同时开启。
+`PMX_RETARGET_CHECK=1` 可让 `node test/codex.mjs` 经本机已配置的服务验证配对、预演、报告、导出和 VMD 回读。`PMX_ADVANCED_CHECK=1` 会额外检查扭转链、逐关节限位和 9 段足部接触。两者都可与 `PMX_MOTION_CHECK` 同时开启。
 
 停用服务可执行 `codex mcp remove mmd_pmx`。若还要卸载编辑器插件，保存并关闭 PMXEditor 后，将 CodexPmxBridge.dll 移出 _plugin 文件夹即可。无需改动 MMD 本体。重新注册可执行下方命令。
 

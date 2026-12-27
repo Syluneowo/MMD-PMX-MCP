@@ -8,6 +8,7 @@ import {validatePath} from './paths.mjs';
 import {exists} from './jobs.mjs';
 import {frame} from './vmd.mjs';
 import {frameTable} from './frame-table.mjs';
+import {motionOptions,normalizeMotionOptions} from './motion-options.mjs';
 
 const root=fileURLToPath(new URL('./local/',import.meta.url));
 const index=z.int().min(0).max(16383);
@@ -27,7 +28,7 @@ const probe=z.strictObject({
 // One worker per request also prevents a failed simulation from contaminating the next.
 async function compute(path,kind,options,signal){
   signal?.throwIfAborted();
-  const script=kind==='match'||kind==='retarget'?'./retarget-worker.mjs':'./collision-worker.mjs';
+  const script=['match','retarget','rig'].includes(kind)?'./retarget-worker.mjs':'./collision-worker.mjs';
   const worker=new Worker(new URL(script,import.meta.url),{
     workerData:{path,kind,options},execArgv:[],stdout:true,stderr:true,resourceLimits:{maxOldGenerationSizeMb:512}
   });
@@ -39,7 +40,7 @@ async function compute(path,kind,options,signal){
       signal?.addEventListener('abort',cancel,{once:true});
       timer=setTimeout(()=>reject(new Error('计算超过 40 秒，请缩小材质或帧数范围。')),40000);
       worker.once('error',reject);
-      worker.once('exit',code=>reject(new Error('碰撞分析进程提前退出 '+code)));
+      worker.once('exit',code=>reject(new Error('模型分析进程提前退出 '+code)));
       worker.once('message',msg=>msg.error?reject(new Error(msg.error)):resolve(msg));
     });
   }finally{
@@ -124,6 +125,10 @@ export function registerCollisions({tool,pid,revision,file,dest,activePmx}){
     if(!a.apply&&(a.outputPath||a.planId))throw new Error('预演时请省略 outputPath 和 planId。');
   }
   const boneIndex=z.int().min(0).max(32767);
+  tool('pmx_inspect_rig','检查 PMX 的扭转辅助骨与追加旋转关系、IK 链节角度限制和可用腿部骨架。controller 和 link 均为模型骨骼索引，角度以度表示。',
+    {...source,section:z.enum(['summary','twist','ik','legs']).default('summary'),
+      offset:z.int().min(0).default(0),limit:z.int().min(1).max(100).default(50)},
+    (a,signal)=>diagnose('rig',a,activePmx,signal),true);
   const skeleton={...source,sourcePath:file.describe('动作原本使用的源模型 PMX。path 或编辑器快照指定目标模型。'),
     overrides:z.array(z.strictObject({source:boneIndex,target:boneIndex})).max(4096).default([])
       .describe('优先采用的源、目标 PMX 骨骼索引对。索引从 0 开始，须一对一。'),
@@ -133,8 +138,8 @@ export function registerCollisions({tool,pid,revision,file,dest,activePmx}){
     {...skeleton,section:z.enum(['pairs','ambiguous','unmatched','excluded','unusedTargets']).default('pairs'),
       offset:z.int().min(0).default(0),limit:z.int().min(1).max(100).default(50)},
     (a,signal)=>diagnose('match',a,activePmx,signal),true);
-  tool('pmx_retarget_motion','把源 PMX 的模型 VMD 重定向到另一 PMX。先自动匹配骨架、校正姿势并预演，支持离线对照报告。确认后用 planId、apply 和新 outputPath 导出 VMD。编辑器目标另需 revision。',
-    {...skeleton,...exportPlan,motionPath:file,start:frame.default(0),end:frame.optional().describe('包含末帧，默认到 VMD 的最后一个模型关键帧。最多 1800 帧。'),
+  tool('pmx_retarget_motion','把源 PMX 的 VMD 重定向到目标 PMX，自动处理扭转分配、IK 限位和脚底防滑。先预演并检查离线对照报告。用 planId、apply 和新 outputPath 导出 VMD。编辑器目标另需 revision。',
+    {...skeleton,...exportPlan,...motionOptions,motionPath:file,start:frame.default(0),end:frame.optional().describe('包含末帧，默认到 VMD 的最后一个模型关键帧。最多 1800 帧。'),
       scale:z.number().positive().max(1000).optional().describe('位移倍率，省略时按腿长或对应骨段估算。'),
       rotationMode:z.enum(['pose','local']).default('pose').describe('pose 校正静止姿态与父骨层级，local 沿用局部旋转。'),
       ikMode:z.enum(['bake','transfer']).default('bake').describe('bake 解算源 IK 并关闭目标 IK，transfer 转换已匹配控制骨和开关。'),
@@ -143,6 +148,7 @@ export function registerCollisions({tool,pid,revision,file,dest,activePmx}){
       strict:z.boolean().default(false).describe('无法迁移源动作中使用的轨道时中止。'),
       reportPath:dest.optional().describe('新建 HTML 对照报告，内含两套骨架与运动坐标。')},(a,signal)=>{
         checkPlan(a);
+        normalizeMotionOptions(a);
         return diagnose('retarget',a,activePmx,signal);
       });
   tool('pmx_inspect_motion','检查 PMX 与 VMD 的轨道匹配、动作区间和材质索引。可离线查询材质包围盒、共享顶点数、骨骼、选区权重、表情、IK 与软体。即使动作完全不匹配也能定位原因。',

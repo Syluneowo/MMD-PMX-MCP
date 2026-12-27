@@ -1,5 +1,6 @@
 import iconv from 'iconv-lite';
 import {Quaternion,Vector3,Euler,Matrix3} from 'three';
+import {compileChain,solveChain} from './ik-solver.mjs';
 
 export const maxMotionBytes=64*1048576;
 
@@ -171,13 +172,20 @@ function morphOffsets(model,active,states,checkedVertices){
   return (id,w)=>apply(id,w,0);
 }
 
-export function animator(model,motion,{ik=true}={}){
+export function animator(model,motion,{ik=true,ikLimits='auto',ikControllers}={}){
+  if(!['auto','legacy','off'].includes(ikLimits))throw new Error('ikLimits 参数无效。');
   const {bones,morphs,skin}=model;
   const boneTracks=match(bones,motion.bones),morphTracks=match(morphs,motion.morphs);
   if(!boneTracks.used.length&&!morphTracks.used.length)fail('与模型没有匹配的骨骼或表情，请核对名称。');
   const order=orderBones(bones);
   const states=bones.map(b=>({pivot:V(b.position),translation:V(),rotation:Q(),local:Q(),world:Q(),offset:V(),point:V()}));
-  const chains=ik?bones.map((b,id)=>({...b,id})).filter(b=>b.ik).sort((a,b)=>a.layer-b.layer||a.id-b.id):[];
+  const chains=ik?bones.map((b,id)=>({...b,id})).filter(b=>b.ik&&(!ikControllers||ikControllers.has(b.id)))
+    .sort((a,b)=>a.layer-b.layer||a.id-b.id):[];
+  if(ikLimits!=='legacy'){
+    if(chains.reduce((n,c)=>n+c.ik.links.length,0)>32768)
+      throw new Error('IK 链节总数过大，请检查模型或禁用 ik。');
+    for(const chain of chains)chain.prepared=compileChain(bones,chain.ik,ikLimits);
+  }
   const switchTracks=match(chains,ik?motion.switches:[]),duplicateSwitches=new Set(switchTracks.duplicates);
   const ignored=[...boneTracks.missing,...morphTracks.missing,...switchTracks.missing];
   const ambiguous=[...boneTracks.duplicates,...morphTracks.duplicates,...switchTracks.duplicates];
@@ -185,7 +193,7 @@ export function animator(model,motion,{ik=true}={}){
   if(ignored.length||ambiguous.length)warnings.push('未匹配或重名的轨道已跳过。');
   if(bones.some(b=>b.bits&0x2000))warnings.push('未应用外部亲骨变换。');
   if(morphTracks.used.some(([i])=>![0,1,2].includes(morphs[i].kind)))warnings.push('仅应用顶点、骨骼和组合表情。');
-  if(chains.length)warnings.push('使用限次 CCD 近似 IK，未模拟 MMD 物理后变形。');
+  if(chains.length)warnings.push('使用限次 CCD 与关节约束近似 IK，未模拟 MMD 物理后变形。');
   const info={name:motion.name,lastKey:motion.last,boneTracks:boneTracks.used.length,morphTracks:morphTracks.used.length,
     ignoredCount:ignored.length,ignored:ignored.slice(0,24),ambiguous:ambiguous.slice(0,24),ikChains:chains.length,warnings};
   const temp=V(),extra=Q();
@@ -212,9 +220,14 @@ export function animator(model,motion,{ik=true}={}){
   }
   function solveIK(frame){
     let steps=0;
-    for(const {name,id,ik} of chains){
+    for(const chain of chains){
+      const {name,id,ik}=chain;
       const keys=duplicateSwitches.has(name)?undefined:motion.switches.get(name);
       if(keys&&keys[0].frame<=frame&&!interval(keys,frame)[0].enabled)continue;
+      if(chain.prepared){
+        steps=solveChain(chain,bones,states,update,oppositeAxis,steps);
+        continue;
+      }
       const goal=states[id].point.clone(),end=states[ik.target];
       if(!end)throw new Error('IK 目标索引无效。');
       for(let n=0;n<Math.min(ik.loops,32)&&goal.distanceToSquared(end.point)>1e-10;n++){

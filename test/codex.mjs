@@ -56,6 +56,10 @@ try{
   if(process.env.MMD_PID)assert.equal(mmd.length,1,'Specified MMD instance unavailable');
   if(process.env.PMX_PID)assert.equal(pmx.length,1,'Specified PMXEditor instance unavailable');
   const report={checkedAt:new Date().toISOString(),server:name,tools:names,connected:{mmd:mmd.length,pmx:pmx.length}};
+  if(process.env.PMX_ADVANCED_CHECK==='1'){
+    const {exerciseAdvanced}=await import('./advanced-live.mjs');
+    report.advanced=await exerciseAdvanced(call);
+  }
   if(process.env.PMX_RETARGET_CHECK==='1'){
     const {source,target,motion}=retargetFixture();
     await mkdir(join(root,'local'),{recursive:true});

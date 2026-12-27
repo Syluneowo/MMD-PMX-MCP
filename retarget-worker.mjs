@@ -26,14 +26,17 @@ async function read(path,limit,format){
 
 try{
   const {kind,path,options}=workerData;
-  if(kind!=='match'&&kind!=='retarget')throw new Error('未知的骨架分析任务。');
+  if(!['match','retarget','rig'].includes(kind))throw new Error('未知的骨架分析任务。');
   if(kind==='retarget'&&!options.motionPath)throw new Error('动作重定向需要 motionPath。');
   const skeleton={deform:true,skeleton:true};
-  const source=parsePmx(await read(options.sourcePath,maxModelBytes,'源 PMX'),skeleton);
+  const source=kind==='rig'?null:parsePmx(await read(options.sourcePath,maxModelBytes,'源 PMX'),skeleton);
   const target=parsePmx(await read(path,maxModelBytes,'目标 PMX'),skeleton);
   const {matchModels,retargetMotion}=await import('./retarget.mjs');
   let result,html,vmd;
-  if(kind==='match'){
+  if(kind==='rig'){
+    const {inspectRig}=await import('./motion-rig.mjs');
+    result=inspectRig(target,options);
+  }else if(kind==='match'){
     result=await matchModels(source,target,options);
   }else{
     const motion=parseMotion(await read(options.motionPath,maxMotionBytes,'VMD'));
@@ -41,8 +44,9 @@ try{
     result=data.result;
     if(options.reportPath){
       const {retargetReport}=await import('./retarget-report.mjs');
-      html=await retargetReport(source,target,motion,parseMotion(data.vmd),{
-        ...data.match,combined:data.combined,scale:result.scale,start:result.start,end:result.end
+      html=await retargetReport(data.source,data.target,motion,parseMotion(data.vmd),{
+        ...data.match,combined:data.combined,scale:result.scale,start:result.start,end:result.end,
+        ikLimits:result.ikLimits,diagnostics:data.diagnostics
       });
     }
     if(options.apply)vmd=data.vmd;

@@ -5,8 +5,8 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none';script-src 'unsafe-inline';style-src 'unsafe-inline';base-uri 'none';form-action 'none'">
 <title>PMX · 骨架重定向对照</title>
 <style>
-*{box-sizing:border-box}
-:root{color-scheme:dark;--bg:#101820;--panel:#17232f;--rule:#30404f;--text:#e9f1f7;--muted:#a5b8c8;--mint:#64e4ca;--gold:#ffc479;--rose:#ff9a94}
+*{box-sizing:border-box}[hidden]{display:none!important}
+:root{color-scheme:dark;--bg:#101820;--panel:#17232f;--rule:#30404f;--text:#e9f1f7;--muted:#a5b8c8;--mint:#64e4ca;--gold:#ffc479;--rose:#ff9a94;--lilac:#cdb4ff}
 body{margin:0;height:100dvh;min-height:560px;display:grid;grid-template-rows:auto 1fr;background:var(--bg);color:var(--text);font:14px/1.5 "Segoe UI","Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
 header,section,aside,.views{min-width:0;min-height:0}
 header,.identity,#stats,.tools,.actions,.player,.topline,.tabs,.bottom,.model,.names,.meta{display:flex;align-items:center;gap:10px}
@@ -37,7 +37,13 @@ canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor
 canvas:active{cursor:grabbing}.boxing canvas{cursor:crosshair}
 .player{border-top:1px solid var(--rule)}#play{color:#11322f;background:var(--mint);border-color:var(--mint);font-weight:600}
 #time{flex:1;accent-color:var(--mint);cursor:pointer}#frame{font-family:Consolas,monospace;white-space:nowrap;text-align:center}
-aside{background:var(--panel);border-left:1px solid var(--rule);display:grid;grid-template-rows:auto minmax(0,1fr) auto}
+aside{background:var(--panel);border-left:1px solid var(--rule);display:flex;flex-direction:column}
+#panelTabs{display:flex;border-bottom:1px solid var(--rule)}
+#panelTabs button{flex:1;padding:11px 4px;color:var(--muted);border:none;border-radius:0;background:none;outline-offset:-4px}
+#panelTabs button[aria-selected=true]{color:var(--mint);box-shadow:inset 0 -2px var(--mint);font-weight:600}
+#panelTabs button:hover{background:#203442}
+#mappingPanel,#diagnostics,#rigPanel{min-height:0;flex:1}
+#mappingPanel{display:grid;grid-template-rows:auto minmax(72px,1fr) auto;overflow-y:auto}
 .summary{padding:18px 17px 11px}.topline{justify-content:space-between}
 .meter{height:4px;display:flex;overflow:hidden;border-radius:2px;background:#485967;margin:11px 0 17px}
 #filled{background:var(--mint)}#conflicts{background:var(--rose)}
@@ -52,11 +58,73 @@ aside{background:var(--panel);border-left:1px solid var(--rule);display:grid;gri
 .empty{padding:22px;text-align:center;color:var(--muted)}
 .bottom{border-top:1px solid var(--rule);padding:12px 17px;justify-content:space-between}
 #selection{overflow-wrap:anywhere;max-height:6em;overflow:auto}#clear{font-size:12px;white-space:nowrap}
+#diagnostics,#rigPanel{overflow-y:auto;scrollbar-color:#516779 transparent;padding:17px;font-size:13px}
+.diagBlock+.diagBlock{border-top:1px solid var(--rule);padding-top:16px;margin-top:16px}
+#timeline{margin:14px 0 9px 36px;position:relative}
+.lane{position:relative;height:28px;background:#0e1b26;border-radius:4px}
+.lane+.lane{margin-top:5px}
+.lane span{position:absolute;right:calc(100% + 9px);color:var(--foot);white-space:nowrap;line-height:28px}
+#leftLane{--foot:var(--mint)}#rightLane{--foot:var(--gold)}
+.segment{position:absolute;top:0;bottom:0;min-width:2px;padding:0;border:0;background:none;outline-color:white}
+.segment::before{content:"";position:absolute;inset:5px 0;background:var(--foot);opacity:.55;border-radius:3px;box-shadow:inset 0 0 0 1px #14202c55}
+.segment:hover,.segment:focus-visible,.segment[aria-pressed=true]{background:none;z-index:1}
+.segment:hover::before,.segment:focus-visible::before,.segment[aria-pressed=true]::before{opacity:1}
+.segment[aria-pressed=true]::before{box-shadow:inset 0 0 0 1px white}
+#cursor{position:absolute;top:-3px;bottom:-3px;width:2px;transform:translateX(-1px);background:#fff;box-shadow:0 0 3px #101820;z-index:2;pointer-events:none}
+#cursor::before{content:"";position:absolute;left:-3px;border:4px solid transparent;border-top-color:white}
+.ticks{margin-left:36px;display:flex;justify-content:space-between;font:12px Consolas,monospace;color:var(--muted)}
+#contactFrame{color:var(--text)}
+.jump{display:flex;gap:7px;margin:12px 0 6px}.jump select{flex:1;width:0;text-overflow:ellipsis}.jump button{white-space:nowrap}
+#footFocus{font-size:12px;white-space:nowrap;padding:5px 9px}
+#footLegend{position:absolute;top:47px;left:0;right:0;display:flex;width:max-content;margin:auto;gap:12px;pointer-events:none;font-size:12px;background:#101820d9;padding:2px 6px;border-radius:4px}
+.before{color:var(--rose)}.after{color:var(--mint)}
+#trace{margin-top:10px}
+#trace .topline,#roll .topline{gap:4px;flex-wrap:wrap;font-size:12px}
+.curve{display:block;width:100%;height:84px;background:#0e1b26;border-radius:4px;cursor:crosshair;touch-action:pan-y;margin:6px 0}
+.curve *{pointer-events:none;vector-effect:non-scaling-stroke}
+.curve polyline{stroke-width:2;stroke-linejoin:round;stroke-linecap:round;fill:none}
+#traceBefore{stroke:var(--rose)}#traceAfter{stroke:var(--mint)}
+#traceHint{text-align:center}
+#change{font-weight:600}#change.down{color:var(--mint)}#change.up{color:var(--rose)}
+table{margin:9px 0 7px;border-collapse:collapse;width:100%;table-layout:fixed;text-align:right}
+th,td{padding:5px 0 5px 3px;font-weight:400;overflow-wrap:anywhere}
+th{color:var(--muted)}th:first-child{text-align:left;padding-left:0;width:34%}
+td{font:14px Consolas,monospace}tbody tr+tr{border-top:1px solid #30404f80}
+.distance{display:block;margin:5px 0 3px auto;height:4px;border-radius:2px;background:var(--muted)}
+#afterBar{background:var(--mint)}#afterBar.up{background:var(--rose)}
+#twistToggle{display:flex;align-items:center;gap:8px;cursor:pointer;margin-top:10px;min-height:30px}
+#showTwists{width:16px;height:16px;accent-color:var(--lilac);margin:0}
+#twistToggle::after{content:"";width:8px;height:8px;transform:rotate(45deg);border:2px solid var(--lilac)}
+details{margin-top:7px}summary{cursor:pointer;color:var(--muted);padding:4px 0}
+#twistList{list-style:none;padding:0;margin:0;overflow-wrap:anywhere;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(224px,100%),1fr));column-gap:18px}
+#twistList li{padding:8px 0;border-bottom:1px solid var(--rule)}
+#twistList span{display:block;color:var(--lilac);margin-top:3px}
+#roll{margin-bottom:8px}
+#rollLine{stroke:var(--lilac)}
+#rollAngle{font:600 16px Consolas,monospace;color:var(--lilac)}
+#rollHint{text-align:center;flex:1}
+#rollShares{list-style:none;margin:9px 0;padding:0}
+#rollShares li{display:grid;align-items:center;grid-template-columns:minmax(0,1fr) minmax(36px,.6fr) 6.5em;gap:6px}
+#rollShares span{overflow-wrap:anywhere}
+#rollShares b{text-align:right;font:13px Consolas,monospace;color:var(--lilac)}
+#rollShares i{height:4px;border-radius:3px;background:var(--lilac)}
+#rollShares li:first-child :is(b,i){color:var(--gold)}
+#rollShares li:first-child i{background:var(--gold)}
+#projectedList button{display:flex;align-items:center;justify-content:space-between;width:100%;gap:6px;margin-top:5px;padding:6px 8px}
+#projectedList span:first-child{text-align:left;overflow-wrap:anywhere}
+#projectedList span:last-child{white-space:nowrap;color:var(--gold)}
+#projectedList small{display:block;color:var(--muted);font-size:12px}
 @media (max-width:1000px),(max-aspect-ratio:11/10){
   body{min-height:760px}main{grid-template-columns:1fr;grid-template-rows:minmax(385px,56dvh) minmax(310px,1fr)}
   aside{border-left:none;border-top:1px solid var(--rule)}.summary{padding:11px 15px 8px}
   .meter{margin:7px 0 10px}#search{margin-top:8px}.bottom{padding:8px 15px}
   header{padding:13px 16px}#stats{gap:14px}.tools,.player{padding:10px 12px;gap:7px}
+  #diagnostics,#rigPanel{padding:12px 15px}#panelTabs button{padding:8px 4px}
+}
+@media (min-width:700px) and (max-width:1000px) and (min-height:561px), (min-width:700px) and (max-aspect-ratio:11/10){
+  #diagnostics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px 28px;align-content:start}
+  #diagnostics .diagBlock+.diagBlock{padding-top:0;margin-top:0;border:0}
+  #rollGrid:has(#roll:not([hidden])){display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px}
 }
 @media (max-width:670px){
   header{display:block;padding:11px 13px}h1{font-size:17px}#stats{margin-top:7px;gap:5px 14px;flex-wrap:wrap}
@@ -64,6 +132,26 @@ aside{background:var(--panel);border-left:1px solid var(--rule);display:grid;gri
   button,select{padding:5px 8px;font-size:13px}#zoomIn,#zoomOut,#prev,#next{min-width:29px}
   .model,.picked{left:8px;right:8px;font-size:12px}.model{top:9px;gap:5px}.model b{padding:1px 5px}
   .model small{position:absolute;top:25px}.picked{bottom:9px}#time{order:2;flex-basis:100%}#frame{margin-left:auto;font-size:12px}
+}
+@media (max-width:670px) and (max-height:800px){
+  body{min-height:630px}main{grid-template-rows:minmax(325px,47dvh) minmax(270px,1fr)}
+  .model small{position:static;font-size:11px}
+  #footLegend{top:33px}
+}
+@media (min-width:568px) and (max-height:560px) and (orientation:landscape){
+  body{min-height:320px}main{grid-template-columns:minmax(0,1fr) clamp(280px,35vw,320px);grid-template-rows:minmax(0,1fr)}
+  header{display:flex;flex-wrap:wrap;padding:6px 10px;gap:4px}h1{font-size:16px}#stats{margin:0;gap:6px 12px;flex-wrap:wrap}
+  .hint{display:none}.tools,.player{padding:5px 8px;gap:4px}.actions{gap:4px}button,select{font-size:13px;padding:4px 7px}
+  #zoomIn,#zoomOut,#prev,#next{min-width:29px}#frame{font-size:12px}
+  .model,.picked{left:7px;right:7px;font-size:12px}.model{top:7px;gap:5px}.model b{padding:1px 5px}
+  .model small{position:static;font-size:11px}.picked{bottom:5px}
+  #footLegend{top:31px}
+  aside{border-left:1px solid var(--rule);border-top:0}.summary,#diagnostics,#rigPanel{padding:8px 12px}.bottom{padding:6px 10px}
+  #panelTabs button,.tabs button,#search{padding-block:4px}.meter{margin:5px 0 8px}#search{margin-top:6px}
+}
+@media (min-width:568px) and (max-width:670px) and (max-height:560px) and (orientation:landscape){
+  .player{display:grid;grid-template-columns:repeat(3,auto) minmax(0,1fr) auto auto}
+  #frame{grid-area:1/4/2/-1}#time{grid-area:2/1/3/5;width:100%;margin:0}
 }
 </style>
 <header>
@@ -88,6 +176,7 @@ aside{background:var(--panel);border-left:1px solid var(--rule);display:grid;gri
       <div class="view">
         <div class="model"><b>目标</b><span id="targetName"></span><small id="targetCount"></small></div>
         <canvas id="target" aria-label="目标模型骨架"></canvas><div class="picked" id="targetPicked"></div>
+        <div id="footLegend" hidden><span class="before">○ 校正前</span><span class="after">● 校正后</span></div>
       </div>
     </div>
     <div class="player">
@@ -98,24 +187,113 @@ aside{background:var(--panel);border-left:1px solid var(--rule);display:grid;gri
     </div>
   </section>
   <aside>
-    <div class="summary">
-      <div class="topline"><h2>骨骼映射</h2><span class="muted" id="coverage"></span></div>
-      <div class="meter"><i id="filled"></i><i id="conflicts"></i></div>
-      <div class="tabs" role="group" aria-label="筛选映射">
-        <button id="mapped">已匹配</button><button id="combined" hidden>合并</button><button id="ambiguous">冲突</button><button id="unmatched">未匹配</button><button id="excluded" hidden>排除</button>
-      </div>
-      <input type="search" id="search" aria-label="搜索骨骼名称或编号" placeholder="搜索骨骼名称或 #编号">
+    <div id="panelTabs" role="tablist" aria-label="对照报告" hidden>
+      <button id="mappingTab" role="tab" aria-controls="mappingPanel" aria-selected="true">骨骼映射</button>
+      <button id="diagnosticsTab" role="tab" aria-controls="diagnostics" aria-selected="false" tabindex="-1">防滑诊断</button>
+      <button id="rigTab" role="tab" aria-controls="rigPanel" aria-selected="false" tabindex="-1">扭转与 IK</button>
     </div>
-    <div id="pairs" role="group" aria-label="骨骼列表，按上下方向键浏览"></div>
-    <div class="bottom"><p id="selection" role="status"></p><button id="clear">清除选择</button></div>
+    <div id="mappingPanel">
+      <div class="summary">
+        <div class="topline"><h2 id="mappingTitle">骨骼映射</h2><span class="muted" id="coverage"></span></div>
+        <div class="meter"><i id="filled"></i><i id="conflicts"></i></div>
+        <div class="tabs" role="group" aria-label="筛选映射">
+          <button id="mapped">已匹配</button><button id="combined" hidden>合并</button><button id="ambiguous">冲突</button><button id="unmatched">未匹配</button><button id="excluded" hidden>排除</button>
+        </div>
+        <input type="search" id="search" aria-label="搜索骨骼名称或编号" placeholder="搜索骨骼名称或 #编号">
+      </div>
+      <div id="pairs" role="group" aria-label="骨骼列表，按上下方向键浏览"></div>
+      <div class="bottom"><p id="selection" role="status"></p><button id="clear">清除选择</button></div>
+    </div>
+    <div id="diagnostics" role="tabpanel" aria-labelledby="diagnosticsTab" hidden>
+      <div class="diagBlock">
+        <div class="topline"><h2>足部接触</h2><span class="muted"><span id="contactFrame"></span><span id="contactState"></span></span></div>
+        <div id="contactTracks">
+          <div id="timeline" role="group" aria-label="接触区间，左右键切换区间，回车定位到校正前峰值">
+            <div class="lane" id="leftLane"><span>左足</span></div>
+            <div class="lane" id="rightLane"><span>右足</span></div>
+            <i id="cursor"></i>
+          </div>
+          <div class="ticks"><span id="firstFrame"></span><span id="contactCount"></span><span id="lastFrame"></span></div>
+          <div class="jump">
+            <select id="contactSelect" aria-label="按起始帧选择接触区间"></select><button id="jumpPeak">定位峰值</button>
+          </div>
+          <div class="topline">
+            <p class="muted" id="peakNote" role="status"></p>
+            <button id="footFocus" aria-pressed="false" hidden>脚部特写</button>
+          </div>
+          <div id="trace" hidden>
+            <div class="topline"><span class="before">校正前 <b id="traceA"></b></span><span class="after">校正后 <b id="traceB"></b></span></div>
+            <svg id="driftChart" class="curve" viewBox="-6 -6 312 84" preserveAspectRatio="none" tabindex="0" role="slider" aria-label="踝部水平漂移曲线，点击或按左右方向键定位" aria-describedby="traceHint">
+              <path d="M0 0H300 M0 36H300 M0 72H300" stroke="#30404f"/>
+              <polyline id="traceBefore"/><polyline id="traceAfter"/>
+              <g id="traceCursor">
+                <path d="M0 -6V78" stroke="#fff" stroke-width="1.5"/>
+                <circle id="traceDotA" r="4" fill="var(--rose)" stroke="#0e1b26"/>
+                <circle id="traceDotB" r="4" fill="var(--mint)" stroke="#0e1b26"/>
+              </g>
+            </svg>
+            <div class="topline muted"><span id="traceStart"></span><span id="traceHint"></span><span id="traceEnd"></span></div>
+          </div>
+        </div>
+      </div>
+      <div class="diagBlock" id="comparison">
+        <div class="topline"><h2>踝部峰值漂移</h2><span id="change"></span></div>
+        <table aria-label="所选接触区间的水平运动对比">
+          <thead><tr><th scope="col">指标</th><th scope="col">校正前</th><th scope="col">校正后</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">踝部峰值</th><td><span id="beforePeak"></span><i class="distance" id="beforeBar"></i></td><td><span id="afterPeak"></span><i class="distance" id="afterBar"></i></td></tr>
+            <tr><th scope="row">峰值帧</th><td id="beforeFrame"></td><td id="afterFrame"></td></tr>
+            <tr><th scope="row">踝部行程</th><td id="beforeTravel"></td><td id="afterTravel"></td></tr>
+            <tr><th scope="row">脚尖峰值</th><td id="beforeToe"></td><td id="afterToe"></td></tr>
+          </tbody>
+        </table>
+        <p class="muted">水平距离按目标模型单位计。峰值以接触首帧为基准，行程为逐帧距离之和。</p>
+      </div>
+    </div>
+    <div id="rigPanel" role="tabpanel" aria-labelledby="rigTab" hidden>
+      <div class="diagBlock" id="rigSummary">
+        <div class="topline"><h2>目标骨架</h2><span class="muted" id="limits"></span></div>
+        <p class="muted" id="noProjection" hidden>烘焙时没有需要额外校正的关节角。</p>
+        <details id="projectedDetails" hidden><summary id="projectedSummary"></summary><div id="projectedList"></div></details>
+        <label id="twistToggle"><input type="checkbox" id="showTwists"><span id="helperCount"></span></label>
+        <details id="twistDetails"><summary id="twistSummary"></summary>
+          <div id="rollGrid">
+          <div id="roll" hidden>
+            <div class="jump"><select id="rollSelect" aria-label="选择扭转链"></select><button id="rollPeak">定位峰值</button></div>
+            <div class="topline"><b id="rollAngle"></b><span id="rollMax" class="muted"></span></div>
+            <svg id="rollChart" class="curve" viewBox="-6 -6 312 84" preserveAspectRatio="none" tabindex="0" role="slider" aria-label="连续扭转角度，点击或按左右方向键定位" aria-describedby="rollHint">
+              <path d="M0 0H300 M0 72H300" stroke="#30404f"/>
+              <path d="M0 36H300" stroke="#7890a5" stroke-dasharray="4 3"/>
+              <polyline id="rollLine"/>
+              <g id="rollCursor">
+                <path d="M0 -6V78" stroke="#fff" stroke-width="1.5"/>
+                <circle id="rollDot" r="4" fill="var(--lilac)" stroke="#0e1b26"/>
+              </g>
+            </svg>
+            <div class="topline muted"><span id="rollStart"></span><span id="rollHint"></span><span id="rollEnd"></span></div>
+            <ul id="rollShares"></ul>
+            <p class="muted">沿起点指向终点的轴计正负。虚线为 0°。下方列出分配比例，追加旋转由模型驱动。</p>
+          </div>
+          <ul id="twistList"></ul>
+          </div>
+        </details>
+      </div>
+    </div>
   </aside>
 </main>
 <script type="application/json" id="data">@@PAYLOAD@@</script>
 <script>
 'use strict';
 const $=id=>document.getElementById(id);
-const data=JSON.parse($('data').textContent),{frameNumbers:frames,source,target,start,end}=data;
+const data=JSON.parse($('data').textContent),{frameNumbers:frames,source,target,start,end,diagnostics}=data;
 const last=frames.length-1,clamp=(x,min,max)=>Math.min(max,Math.max(min,x));
+const contacts=[...(diagnostics?.contacts??[])].sort((a,b)=>a.start-b.start);
+const twists=diagnostics?.twists??[],helpers=new Set(twists.flatMap(t=>t.helpers));
+const rolls=twists.filter(t=>t.angles),rollShares=[];
+let roll,rollScale=1;
+const sides={left:'左足',right:'右足'},segments=[];
+const fmt=x=>x==null?'—':String(Number(x.toPrecision(4)));
+let touching=[],chosenContact=0,savedView=null,traceScale=1;
 const methods={manual:'手动',exact:'同名',alias:'别名',normalized:'规范化名称',role:'骨骼角色',geometry:'几何推断'};
 const folded=new Set(data.combined.map(p=>p.source));
 const groups={mapped:data.pairs.map(p=>({...p,type:'mapped'})),
@@ -128,7 +306,8 @@ const bone=(model,i)=>'#'+i+' '+model.bones[i].name;
 let filter='mapped',index=0,yaw=-.27,pitch=.12,zoom=1,boxing=false,drag=null;
 $('scale').textContent=Number(data.scale.toPrecision(5))+'×';
 $('range').textContent=start+' – '+end;
-$('samples').textContent=frames.length+' 帧 · 步长 '+data.step;
+const irregular=frames.some((f,i)=>i>0&&f!==Math.min(end,frames[i-1]+data.step));
+$('samples').textContent=frames.length+' 帧 · '+(irregular?'非等距采样':'步长 '+data.step);
 $('coverage').textContent=groups.mapped.length+' / '+source.bones.length+' 个源骨骼';
 for(const key of ['mapped','ambiguous']){
   $(key==='mapped'?'filled':'conflicts').style.width=100*groups[key].length/(source.bones.length||1)+'%';
@@ -148,7 +327,8 @@ const views=['source','target'].map((key,i)=>{
   return {key,model,canvas,ctx,byBone,center,size,points:model.bones.map(()=>[0,0,0]),color:i?'#ffc479':'#64e4ca'};
 });
 function draw(view){
-  const {canvas,ctx:c,model,center,size,points,color,byBone}=view;
+  const {canvas,ctx:c,model,size,points,color,byBone,focus}=view;
+  const center=focus?.center??view.center;
   const w=canvas.clientWidth,h=canvas.clientHeight,dpr=Math.min(2,devicePixelRatio);
   if(!w||!h)return;
   if(canvas.width!==Math.round(w*dpr)||canvas.height!==Math.round(h*dpr)){
@@ -158,14 +338,17 @@ function draw(view){
   if(!points.length)return;
   const ca=Math.cos(yaw),sa=Math.sin(yaw),cp=Math.cos(pitch),sp=Math.sin(pitch);
   const reach=Math.hypot(size[0],size[2]),span=Math.max(.001,reach,size[1]);
-  const px=zoom*Math.min(.83*w/Math.max(reach,span*.38),Math.max(20,h-112)/(size[1]+reach*.18||span));
+  const padding=clamp(h*.36,70,112);
+  const available=Math.max(20,h-padding);
+  const px=zoom*(focus?Math.min(.83*w,available)/focus.span:
+    Math.min(.83*w/Math.max(reach,span*.38),available/(size[1]+reach*.18||span)));
   function project(x,y,z,out=[]){
     const depth=sa*x+ca*z;
     out[0]=w/2+px*(ca*x-sa*z);out[1]=h/2+8-px*(cp*y+sp*depth);out[2]=cp*depth-sp*y;
     return out;
   }
   c.lineWidth=1;c.beginPath();
-  const unit=span/10,ground=-size[1]/2;
+  const unit=(focus?.span??span)/10,ground=view.center[1]-size[1]/2-center[1];
   for(let i=-7;i<=7;i++){
     c.moveTo(...project(i*unit,ground,-7*unit));c.lineTo(...project(i*unit,ground,7*unit));
     c.moveTo(...project(-7*unit,ground,i*unit));c.lineTo(...project(7*unit,ground,i*unit));
@@ -176,6 +359,7 @@ function draw(view){
     project(coords[j]-center[0],coords[j+1]-center[1],coords[j+2]-center[2],points[i]);
   const radius=clamp(Math.min(w,h)/115,2,4.2)*(points.length>180 ? .65 : 1);
   const picked=i=>view.key==='target'?selectedTargets.has(i):selected.has(byBone[i]);
+  const faded=i=>focus&&i!==focus.ankle&&model.bones[i].parent!==focus.ankle;
   // Paint selected bones last, including their joints when several chains coincide.
   for(let pass=0;pass<=(selected.size?1:0);pass++){
     for(let i=0;i<points.length;i++){
@@ -185,7 +369,7 @@ function draw(view){
       if(len<.5)continue;
       const width=Math.min(len*.11,1.6*radius)/len,mx=a+.2*dx,my=b+.2*dy;
       c.fillStyle=pass?'#ffffff':row?.type==='mapped'?color:'#7890a5';
-      c.globalAlpha=pass?1:selected.size ? .28 : clamp(.82-z/span*.32,.56,.96);
+      c.globalAlpha=pass?1:faded(i) ? .16 : selected.size ? .28 : clamp(.82-z/span*.32,.56,.96);
       c.beginPath();c.moveTo(a,b);c.lineTo(mx-dy*width,my+dx*width);c.lineTo(x,y);c.lineTo(mx+dy*width,my-dx*width);c.closePath();c.fill();
       c.strokeStyle=c.fillStyle;c.lineWidth=pass?2:1;c.stroke();
       c.globalAlpha*=.38;c.fillStyle='#172a3e';c.beginPath();c.moveTo(a,b);c.lineTo(mx-dy*width,my+dx*width);c.lineTo(x,y);c.fill();
@@ -193,13 +377,55 @@ function draw(view){
     for(let i=0;i<points.length;i++){
       const row=byBone[i],[x,y]=points[i];
       if(Number(picked(i))!==pass)continue;
-      c.globalAlpha=!pass&&selected.size ? .42 : 1;
+      c.globalAlpha=pass?1:faded(i) ? .25 : selected.size ? .42 : 1;
       c.fillStyle=pass?'#fff':row?.type==='mapped'?color:row?.type==='ambiguous'?'#ff9a94':'#8da3b6';
       c.strokeStyle=pass?color:'#142333';c.lineWidth=pass?2.5:1;
       c.beginPath();c.arc(x,y,pass?radius+3:radius,0,Math.PI*2);c.fill();c.stroke();
     }
   }
   c.globalAlpha=1;
+  const highlight=roll&&!$('rigPanel').hidden&&$('twistDetails').open&&$('showTwists').checked;
+  if(highlight){
+    const point=id=>points[view.key==='source'?views[1].byBone[id]?.source:id];
+    const a=point(roll.start),b=point(roll.end);
+    if(a&&b){
+      c.strokeStyle='#cdb4ff';c.lineWidth=2;
+      c.beginPath();c.moveTo(...a);c.lineTo(...b);c.stroke();
+      for(const [x,y] of [a,b]){
+        c.beginPath();c.arc(x,y,radius+3,0,Math.PI*2);c.stroke();
+      }
+    }
+  }
+  if(view.key==='target'&&diagnostics){
+    const marker=clamp(Math.min(w,h)/230,.65,1);
+    if($('showTwists').checked){
+      c.strokeStyle='#cdb4ff';c.lineWidth=2;
+      const r=radius+4*marker;
+      for(const helper of helpers){
+        c.globalAlpha=highlight&&!roll.helpers.includes(helper) ? .36 : 1;
+        const [x,y]=points[helper];
+        c.beginPath();c.moveTo(x,y-r);c.lineTo(x+r,y);c.lineTo(x,y+r);c.lineTo(x-r,y);c.closePath();c.stroke();
+      }
+      c.globalAlpha=1;
+    }
+    for(const {ankle,side} of touching){
+      if(focus)continue;
+      const [x,y]=points[ankle];
+      c.strokeStyle=side==='left'?'#64e4ca':'#ffc479';c.lineWidth=2;
+      c.beginPath();c.arc(x,y,radius+6*marker,0,Math.PI*2);c.stroke();
+    }
+    if(focus){
+      const contact=contacts[chosenContact],sample=contact.trace[frames[index]-contact.start];
+      if(sample){
+        // These are world positions. The chart measures motion from two independent first frames.
+        const [x,y]=project(sample[2]-center[0],sample[3]-center[1],sample[4]-center[2]);
+        const [a,b]=points[contact.ankle];
+        c.beginPath();c.moveTo(x,y);c.lineTo(a,b);c.strokeStyle='#ff9a94';c.lineWidth=1.5;c.stroke();
+        c.beginPath();c.arc(x,y,8*marker,0,Math.PI*2);c.fillStyle='#101820';c.fill();c.lineWidth=2;c.stroke();
+        c.beginPath();c.arc(a,b,5*marker,0,Math.PI*2);c.fillStyle='#64e4ca';c.fill();c.strokeStyle='#101820';c.stroke();
+      }
+    }
+  }
   if(drag?.box&&drag.view===view){
     const {x,y,dx,dy}=drag;
     c.fillStyle=color+'21';c.fillRect(x,y,dx,dy);c.strokeStyle=color;c.lineWidth=1;c.strokeRect(x,y,dx,dy);
@@ -212,16 +438,35 @@ function setFrame(i){
   index=clamp(i,0,last);$('time').value=index;
   $('time').setAttribute('aria-valuetext','第 '+frames[index]+' 帧');
   $('frame').textContent=frames[index]+' / '+end;dirty=true;
+  if(roll)updateRoll();
+  if(contacts.length){
+    const frame=frames[index];
+    touching=contacts.filter(t=>t.start<=frame&&frame<=t.end);
+    $('cursor').style.left=(frame-start+.5)*100/(end-start+1)+'%';
+    $('contactFrame').textContent='第 '+frame+' 帧 · ';
+    const both=touching.some(t=>t.side!==touching[0].side);
+    $('contactState').textContent=both?'双足接触':touching.length?sides[touching[0].side]+'接触':'无接触';
+    updateTrace();
+    if(savedView&&!contacts[chosenContact].trace?.[frame-contacts[chosenContact].start])focusFoot(false);
+  }
+}
+// Diagnostics may introduce extra samples at the original drift peaks.
+function sampleAt(frame){
+  let lo=0,hi=last;
+  while(lo<hi){const mid=Math.ceil((lo+hi)/2);if(frames[mid]<=frame)lo=mid;else hi=mid-1;}
+  return lo;
+}
+function nearestSample(frame){
+  const i=sampleAt(frame);
+  return i<last&&frames[i+1]-frame<frame-frames[i]?i+1:i;
 }
 function render(now){
   pending=false;
   if(playing){
     const next=clockFrame+Math.floor(Math.max(0,now-epoch)*30*Number($('speed').value)/1000+1e-8);
     const value=loop?start+(next-start)%(end-start+1):Math.min(next,end);
-    // The final sample may be closer to the previous sample than the normal stride.
-    let lo=0,hi=last;
-    while(lo<hi){const mid=Math.ceil((lo+hi)/2);if(frames[mid]<=value)lo=mid;else hi=mid-1;}
-    if(index!==lo)setFrame(lo);
+    const sample=sampleAt(value);
+    if(index!==sample)setFrame(sample);
     if(!loop&&next>=end)pause();
   }
   if(dirty){views.forEach(draw);dirty=false;}
@@ -247,6 +492,284 @@ function add(parent,tag,text,cls){
   const el=document.createElement(tag);
   if(cls)el.className=cls;
   el.textContent=text;parent.append(el);return el;
+}
+function openPanel(tab){
+  if(savedView&&tab!==$('diagnosticsTab'))focusFoot(false);
+  for(const button of $('panelTabs').children){
+    const active=button===tab;
+    button.setAttribute('aria-selected',String(active));button.tabIndex=active?0:-1;
+    $(button.getAttribute('aria-controls')).hidden=!active;
+  }
+  invalidate();
+}
+function focusFoot(on){
+  const t=contacts[chosenContact];
+  const first=frames.findIndex(f=>t.start<=f&&f<=t.end);
+  if(on){
+    savedView??={yaw,pitch,zoom};
+    yaw=Math.PI/2;pitch=0;zoom=1;
+    // Anchor both cameras once. Following the live ankle would conceal sliding.
+    for(const view of views){
+      const ankle=view.key==='target'?t.ankle:views[1].byBone[t.ankle]?.source;
+      if(ankle==null){view.focus=null;continue;}
+      const coords=view.model.frames[first],knee=view.model.bones[ankle].parent;
+      const center=coords.slice(3*ankle,3*ankle+3);
+      const shin=knee>=0?Math.hypot(...center.map((x,k)=>x-coords[3*knee+k])):0;
+      let span=Math.max(.001,(shin||view.size[1]*.3)*.7);
+      if(view.key==='target')for(const p of t.trace)
+        span=Math.max(span,2.3*Math.hypot(p[2]-center[0],p[3]-center[1],p[4]-center[2]),2.3*p[1]);
+      view.focus={ankle,center,span};
+    }
+    if(!t.trace[frames[index]-t.start])seekTrace(t.before.peakFrame);
+  }else if(savedView){
+    ({yaw,pitch,zoom}=savedView);savedView=null;
+    for(const view of views)view.focus=null;
+  }
+  $('footFocus').setAttribute('aria-pressed',String(on));
+  $('footFocus').textContent=on?'退出特写':'脚部特写';
+  $('footLegend').hidden=!on;
+  const anchor=frames[first]===t.start?'':'镜头固定于第 '+frames[first]+' 帧。';
+  $('peakNote').textContent=on?anchor+'圆点为实际位置，曲线以各自首帧为基准。':$('peakNote').dataset.note;
+  invalidate();
+}
+const chart=$('driftChart');
+const traceX=(i,n)=>n===1?150:300*i/(n-1);
+const traceY=value=>72*(1-value/traceScale);
+function plotTrace(t){
+  $('trace').hidden=$('footFocus').hidden=!t.trace;
+  if(!t.trace)return;
+  $('footFocus').disabled=!frames.some(f=>t.start<=f&&f<=t.end);
+  $('footFocus').title=$('footFocus').disabled?'此段没有骨架采样':'固定在本段首个采样帧，按 Esc 或移出该段退出';
+  $('traceStart').textContent=t.start;$('traceEnd').textContent=t.end;
+  chart.setAttribute('aria-valuemin',t.start);chart.setAttribute('aria-valuemax',t.end);
+  traceScale=t.trace.reduce((max,p)=>Math.max(max,p[0],p[1]),0)||1;
+  for(const [i,id] of ['traceBefore','traceAfter'].entries()){
+    const points=t.trace.map((p,j)=>traceX(j,t.trace.length).toFixed(2)+','+traceY(p[i]).toFixed(2));
+    $(id).setAttribute('points',points.join(' '));
+  }
+  updateTrace();
+}
+function updateTrace(){
+  const t=contacts[chosenContact];
+  if(!t.trace)return;
+  const frame=frames[index],j=frame-t.start,p=t.trace[j];
+  $('traceA').textContent=fmt(p?.[0]);$('traceB').textContent=fmt(p?.[1]);
+  $('traceHint').textContent=p?'踝部漂移 · 点击定位':'当前帧在区间外';
+  chart.setAttribute('aria-valuenow',clamp(frame,t.start,t.end));
+  chart.setAttribute('aria-valuetext',p?'第 '+frame+' 帧，校正前 '+fmt(p[0])+'，校正后 '+fmt(p[1]):'当前帧在区间外');
+  $('traceCursor').setAttribute('visibility',p?'visible':'hidden');
+  if(!p)return;
+  $('traceCursor').setAttribute('transform','translate('+traceX(j,t.trace.length)+' 0)');
+  $('traceDotA').setAttribute('cy',traceY(p[0]));$('traceDotB').setAttribute('cy',traceY(p[1]));
+}
+function seekTrace(frame){
+  const t=contacts[chosenContact],value=clamp(Math.round(frame),t.start,t.end);
+  let i=nearestSample(value);
+  if(frames[i]<t.start&&frames[i+1]<=t.end)i++;
+  if(frames[i]>t.end&&frames[i-1]>=t.start)i--;
+  seek(i);
+  if(frames[i]!==value)$('traceHint').textContent='第 '+value+' 帧未采样，预览第 '+frames[i]+' 帧';
+}
+function bindCurve(svg,interval,jump){
+  function scrub(e){
+    const t=interval(),rect=svg.getBoundingClientRect();
+    const fraction=((e.clientX-rect.left)/rect.width*312-6)/300;
+    jump(t.start+fraction*(t.end-t.start));
+  }
+  svg.onpointerdown=e=>{
+    if(e.button!==0)return;
+    svg.focus({preventScroll:true});svg.setPointerCapture(e.pointerId);scrub(e);
+  };
+  svg.onpointermove=e=>{if(svg.hasPointerCapture(e.pointerId))scrub(e);};
+  svg.onkeydown=e=>{
+    if(e.ctrlKey||e.metaKey||e.altKey||e.shiftKey)return;
+    const t=interval(),frame=frames[index];
+    const value={Home:t.start,End:t.end,ArrowRight:frames[index+1]??end,ArrowUp:frames[index+1]??end,
+      ArrowLeft:frames[index-1]??start,ArrowDown:frames[index-1]??start,PageUp:frame+10,PageDown:frame-10}[e.key];
+    if(value!==undefined){e.preventDefault();jump(value);}
+  };
+}
+bindCurve(chart,()=>contacts[chosenContact],seekTrace);
+const rollY=angle=>36-36*angle/rollScale;
+const degrees=angle=>(angle>=.005?'+':'')+Number(angle.toFixed(2))+'°';
+function updateRoll(){
+  const frame=frames[index],j=frame-start,value=roll.angles[j];
+  $('rollAngle').textContent=degrees(value);
+  $('rollHint').textContent='第 '+frame+' 帧 · 点击定位';
+  $('rollChart').setAttribute('aria-valuenow',frame);
+  $('rollChart').setAttribute('aria-valuetext','第 '+frame+' 帧，扭转 '+degrees(value));
+  $('rollCursor').setAttribute('transform','translate('+traceX(j,roll.angles.length)+' 0)');
+  $('rollDot').setAttribute('cy',rollY(value));
+  for(const {out,weight} of rollShares)out.textContent=degrees(value*weight);
+}
+function seekRoll(frame){
+  if(savedView)focusFoot(false);
+  const value=clamp(Math.round(frame),start,end);
+  seek(nearestSample(value));
+  if(frames[index]!==value)$('rollHint').textContent='第 '+value+' 帧未采样，预览第 '+frames[index]+' 帧';
+}
+function plotRoll(i){
+  roll=rolls[i];rollScale=Math.abs(roll.peakDegrees)||1;
+  $('rollSelect').selectedIndex=i;
+  $('rollMax').textContent='峰值 '+degrees(roll.peakDegrees)+' · 第 '+roll.peakFrame+' 帧';
+  const points=roll.angles.map((a,j)=>traceX(j,roll.angles.length).toFixed(2)+','+rollY(a).toFixed(2));
+  $('rollLine').setAttribute('points',points.join(' '));
+  $('rollShares').replaceChildren();rollShares.length=0;
+  const main=Math.max(0,1-roll.weights.reduce((a,b)=>a+b,0));
+  for(const [n,id] of [roll.start,...roll.helpers].entries()){
+    const weight=n?roll.weights[n-1]:main,li=add($('rollShares'),'li','');
+    add(li,'span',bone(target,id));
+    add(li,'i','').style.width=100*weight+'%';
+    const out=add(li,'b','');li.title=fmt(100*weight)+'%';
+    rollShares.push({out,weight});
+  }
+  updateRoll();
+  invalidate();
+}
+$('footFocus').onclick=()=>focusFoot(!savedView);
+function compareContact(i,jump){
+  segments[chosenContact].setAttribute('aria-pressed','false');
+  segments[chosenContact].tabIndex=-1;
+  chosenContact=i;$('contactSelect').selectedIndex=i;
+  segments[i].setAttribute('aria-pressed','true');segments[i].tabIndex=0;
+  const {before,after,trace}=contacts[i],peak=before.peakFrame,sample=nearestSample(peak);
+  $('peakNote').dataset.note=frames[sample]===peak?'点击色条跳到校正前峰值帧（第 '+peak+' 帧）。':
+    '原峰值在第 '+peak+' 帧，最近的预览采样是第 '+frames[sample]+' 帧。';
+  $('peakNote').textContent=$('peakNote').dataset.note;
+  plotTrace(contacts[i]);
+  if(jump)seek(sample);
+  if(savedView)focusFoot(!!trace&&!$('footFocus').disabled);
+  const a=before.peakDrift,b=after.peakDrift,max=Math.max(a,b);
+  for(const [key,m] of [['before',before],['after',after]]){
+    $(key+'Peak').textContent=fmt(m.peakDrift);
+    $(key+'Bar').style.width=(max?m.peakDrift/max*100:0)+'%';
+    $(key+'Frame').textContent=m.peakFrame;
+    $(key+'Travel').textContent=fmt(m.travel);
+    $(key+'Toe').textContent=fmt(m.toeDrift);
+  }
+  $('afterBar').classList.toggle('up',b>a);
+  $('change').className=b<a?'down':b>a?'up':'';
+  if(a===b){$('change').textContent='持平';return;}
+  const percent=a?Math.abs(a-b)/a*100:null;
+  let amount=fmt(b-a);
+  if(Number.isFinite(percent)){
+    if(percent<.1)amount='不足 0.1%';
+    else if(percent>=99.95&&b>0&&b<a)amount='超过 99.9%';
+    else amount=Number(percent.toFixed(1))+'%';
+  }
+  $('change').textContent=(b<a?'减少 ':'增加 ')+amount;
+}
+function setupDiagnostics(){
+  $('panelTabs').hidden=false;
+  $('mappingPanel').setAttribute('role','tabpanel');$('mappingPanel').setAttribute('aria-labelledby','mappingTab');
+  $('mappingTitle').textContent='映射概览';
+  for(const tab of $('panelTabs').children)tab.onclick=()=>openPanel(tab);
+  $('panelTabs').onkeydown=e=>{
+    if(e.ctrlKey||e.metaKey||e.altKey||e.shiftKey)return;
+    const tabs=[...$('panelTabs').children].filter(t=>!t.hidden),i=tabs.indexOf(e.target);
+    const tab={ArrowLeft:tabs.at(i-1),ArrowRight:tabs[(i+1)%tabs.length],Home:tabs[0],End:tabs.at(-1)}[e.key];
+    if(tab){e.preventDefault();openPanel(tab);tab.focus();}
+  };
+  $('limits').textContent=diagnostics.limitedLinks+' 个 IK 链节设有限位';
+  const projected=diagnostics.projected??[];
+  $('rigTab').hidden=!projected.length&&!twists.length&&!diagnostics.limitedLinks;
+  $('noProjection').hidden=!!projected.length||!diagnostics.limitedLinks;
+  $('projectedDetails').hidden=!projected.length;
+  $('projectedDetails').open=projected.length>0&&projected.length<=2;
+  $('projectedSummary').textContent='限位修正 · '+projected.length+' 个关节';
+  for(const item of projected){
+    const button=add($('projectedList'),'button',''),label=add(button,'span',bone(target,item.bone));
+    add(label,'small',item.frames+' 帧 · 峰值 '+fmt(item.peakDegrees)+'°');
+    const i=nearestSample(item.peakFrame);
+    add(button,'span','第 '+item.peakFrame+' 帧 ›');
+    if(frames[i]!==item.peakFrame)add(label,'small','最近预览为第 '+frames[i]+' 帧');
+    button.onclick=()=>{
+      if(savedView)focusFoot(false);
+      seek(i);
+      const row=views[1].byBone[item.bone];
+      choose(row?[row]:[]);
+    };
+  }
+  $('showTwists').onchange=invalidate;
+  $('helperCount').textContent='高亮扭转辅助骨（'+helpers.size+' 根）';
+  $('twistToggle').hidden=!helpers.size;$('twistDetails').hidden=!twists.length;
+  $('twistSummary').textContent='扭转链 · '+twists.length+' 组';
+  $('twistDetails').ontoggle=invalidate;
+  if(rolls.length){
+    $('twistDetails').open=true;
+    $('roll').hidden=false;
+    $('rollStart').textContent=start;$('rollEnd').textContent=end;
+    $('rollChart').setAttribute('aria-valuemin',start);$('rollChart').setAttribute('aria-valuemax',end);
+    for(const t of rolls)add($('rollSelect'),'option',bone(target,t.start)+' → '+bone(target,t.end));
+    $('rollSelect').onchange=()=>plotRoll($('rollSelect').selectedIndex);
+    $('rollPeak').onclick=()=>seekRoll(roll.peakFrame);
+    bindCurve($('rollChart'),()=>data,seekRoll);
+    plotRoll(0);
+  }
+  for(const t of twists){
+    const item=add($('twistList'),'li',bone(target,t.start)+' → '+bone(target,t.end));
+    add(item,'span',t.helpers.map((h,i)=>bone(target,h)+(t.weights?'（分担 '+fmt(100*t.weights[i])+'%）':'')).join('、'));
+  }
+  if(!contacts.length){
+    $('contactState').textContent='没有接触区间';
+    $('contactTracks').hidden=$('comparison').hidden=true;return;
+  }
+  if(last){$('firstFrame').textContent=start;$('lastFrame').textContent=end;}
+  $('contactCount').textContent='共 '+contacts.length+' 段';
+  for(const [i,t] of contacts.entries()){
+    const label=sides[t.side]+' · '+t.start+' – '+t.end+' 帧';
+    add($('contactSelect'),'option',label).value=i;
+    const segment=add($(t.side+'Lane'),'button','','segment');
+    segment.style.left='min(calc(100% - 2px), '+(t.start-start)*100/(end-start+1)+'%)';
+    segment.style.width=(t.end-t.start+1)*100/(end-start+1)+'%';
+    segment.title=label+'，校正前峰值在第 '+t.before.peakFrame+' 帧';
+    segment.setAttribute('aria-label',segment.title);
+    segment.setAttribute('aria-pressed','false');segment.tabIndex=-1;
+    segment.onclick=()=>compareContact(i,true);
+    segment.onkeydown=e=>{
+      if(e.ctrlKey||e.metaKey||e.altKey||e.shiftKey)return;
+      const next={ArrowLeft:i-1,ArrowRight:i+1,Home:0,End:contacts.length-1}[e.key];
+      if(next===undefined)return;
+      e.preventDefault();
+      const j=clamp(next,0,contacts.length-1);
+      segments[j].focus();compareContact(j,false);
+    };
+    segments.push(segment);
+  }
+  $('contactSelect').onchange=()=>compareContact($('contactSelect').selectedIndex,true);
+  $('jumpPeak').onclick=()=>compareContact(chosenContact,true);
+  compareContact(0,false);
+}
+function openLink(){
+  const hash=new URLSearchParams(location.hash.slice(1)),n=hash.get('contact'),frame=hash.get('frame');
+  const chain=hash.get('twist'),limit=hash.get('limit');
+  const hasContact=/^[0-9]+$/.test(n)&&n>=1&&n<=contacts.length;
+  if(hasContact){
+    openPanel($('diagnosticsTab'));compareContact(n-1,true);
+    $('diagnostics').scrollTop=0;
+  }else if(/^[0-9]+$/.test(chain)&&chain>=1&&chain<=rolls.length){
+    openPanel($('rigTab'));
+    $('twistDetails').open=$('showTwists').checked=true;
+    plotRoll(chain-1);seekRoll(roll.peakFrame);
+    const panel=$('rigPanel');
+    panel.scrollTop=0;
+    if($('rollShares').getBoundingClientRect().bottom>panel.getBoundingClientRect().bottom)
+      panel.scrollTop=$('twistDetails').getBoundingClientRect().top-panel.getBoundingClientRect().top-4;
+  }else if(/^[0-9]+$/.test(limit)&&limit>=1&&limit<=$('projectedList').children.length){
+    openPanel($('rigTab'));
+    $('projectedDetails').open=true;
+    const button=$('projectedList').children[limit-1];
+    button.click();
+    $('rigPanel').scrollTop+=button.getBoundingClientRect().top-$('rigPanel').getBoundingClientRect().top-40;
+  }
+  if(/^[0-9]+$/.test(frame)&&frame>=start&&frame<=end){
+    const f=Number(frame);
+    if(!hasContact){
+      const match=contacts.find(t=>t.before.peakFrame===f)??contacts.find(t=>t.start<=f&&f<=t.end);
+      if(match)compareContact(contacts.indexOf(match),false);
+    }
+    seek(nearestSample(f));
+  }
 }
 function markRows(scroll){
   let first;
@@ -287,7 +810,10 @@ function showList(){
 function choose(items,reveal=false){
   selected.clear();selectedTargets.clear();
   for(const row of items){selected.add(row);if(row.target!=null)selectedTargets.add(row.target);}
-  if(reveal&&items.length){filter=items[0].type;$('search').value='';showList();}
+  if(reveal&&items.length){
+    if(diagnostics)openPanel($('mappingTab'));
+    filter=items[0].type;$('search').value='';showList();
+  }
   else markRows(false);
   const one=items[0];
   $('selection').textContent=!items.length?'点击骨骼或列表行，两侧同步高亮。':
@@ -308,7 +834,7 @@ function setBox(on){
   boxing=on;$('box').setAttribute('aria-pressed',String(on));$('views').classList.toggle('boxing',on);
 }
 $('box').onclick=()=>setBox(!boxing);
-$('reset').onclick=()=>{yaw=-.27;pitch=.12;zoom=1;setBox(false);invalidate();};
+$('reset').onclick=()=>{if(savedView)focusFoot(false);yaw=-.27;pitch=.12;zoom=1;setBox(false);invalidate();};
 $('front').onclick=()=>{yaw=0;pitch=0;invalidate();};
 $('side').onclick=()=>{yaw=Math.PI/2;pitch=0;invalidate();};
 function magnify(factor){zoom=clamp(zoom*factor,.3,8);invalidate();}
@@ -353,6 +879,7 @@ for(const view of views){
   canvas.onlostpointercapture=e=>{if(drag?.id===e.pointerId){drag=null;invalidate();}};
 }
 window.addEventListener('keydown',e=>{
+  if(e.code==='Escape'&&savedView&&!e.defaultPrevented&&!e.isComposing){focusFoot(false);return;}
   if(e.defaultPrevented||e.isComposing||e.ctrlKey||e.metaKey||e.altKey||e.shiftKey||e.target.matches('input,select'))return;
   if(e.code==='Escape'){drag=null;setBox(false);choose([]);return;}
   if(e.target.row){
@@ -361,11 +888,13 @@ window.addEventListener('keydown',e=>{
       e.preventDefault();if(row){e.target.tabIndex=-1;row.tabIndex=0;row.focus();}return;
     }
   }
-  if(e.code==='Space'&&e.target.matches('button,#selection'))return;
+  if(e.code==='Space'&&e.target.matches('button,summary,#selection'))return;
   const id={ArrowLeft:'prev',ArrowRight:'next',Space:'play'}[e.code];
   if(id&&!$(id).disabled){e.preventDefault();if(id!=='play'||!e.repeat)$(id).click();}
 });
-setFrame(0);showList();choose([]);
+if(diagnostics)setupDiagnostics();
+setFrame(0);showList();choose([]);openLink();
+window.addEventListener('hashchange',openLink);
 new ResizeObserver(invalidate).observe($('views'));
 </script>
 </html>
