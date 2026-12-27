@@ -93,6 +93,26 @@ function match(names,tracks){
   return {used,missing,duplicates};
 }
 
+// Opposite directions have no unique cross-product axis. Pick a stable
+// perpendicular and use the permitted bend direction for a one-way hinge.
+function oppositeAxis(u,rotation,link,fixed){
+  const angles=link.min&&new Euler().setFromQuaternion(rotation,'XYZ').toArray();
+  const axis=V();
+  if(fixed&&V(fixed).cross(u).lengthSq()<1e-15)return axis;
+  let best=0;
+  for(let i=0;i<3;i++){
+    const positive=angles?link.max[i]-angles[i]:1,negative=angles?angles[i]-link.min[i]:1;
+    if(Math.max(positive,negative)<=0)continue;
+    const d=u.getComponent(i),score=fixed?Math.abs(fixed[i]):1-d*d;
+    if(score<=best)continue;
+    best=score;
+    if(fixed)axis.fromArray(fixed).multiplyScalar(Math.sign(fixed[i]));
+    else axis.copy(u).multiplyScalar(-d).setComponent(i,1-d*d);
+    if(negative>positive)axis.negate();
+  }
+  return axis;
+}
+
 // Evaluate hierarchy order once. Grant sources are dependencies too.
 function orderBones(bones){
   const children=bones.map(()=>[]),pending=bones.map(()=>0),order=[];
@@ -140,11 +160,13 @@ function morphOffsets(model,active,states){
 export function animator(model,motion,{ik=true}={}){
   const {bones,morphs,skin}=model;
   const boneTracks=match(bones,motion.bones),morphTracks=match(morphs,motion.morphs);
-  const ignored=[...boneTracks.missing,...morphTracks.missing],ambiguous=[...boneTracks.duplicates,...morphTracks.duplicates];
   if(!boneTracks.used.length&&!morphTracks.used.length)fail('与模型没有匹配的骨骼或表情，请核对名称。');
   const order=orderBones(bones);
   const states=bones.map(b=>({pivot:V(b.position),translation:V(),rotation:Q(),local:Q(),world:Q(),offset:V(),point:V()}));
   const chains=ik?bones.map((b,id)=>({...b,id})).filter(b=>b.ik).sort((a,b)=>a.layer-b.layer||a.id-b.id):[];
+  const switchTracks=match(chains,ik?motion.switches:[]),duplicateSwitches=new Set(switchTracks.duplicates);
+  const ignored=[...boneTracks.missing,...morphTracks.missing,...switchTracks.missing];
+  const ambiguous=[...boneTracks.duplicates,...morphTracks.duplicates,...switchTracks.duplicates];
   const warnings=[];
   if(ignored.length||ambiguous.length)warnings.push('未匹配或重名的轨道已跳过。');
   if(bones.some(b=>b.bits&0x2000))warnings.push('未应用外部亲骨变换。');
@@ -177,7 +199,7 @@ export function animator(model,motion,{ik=true}={}){
   function solveIK(frame){
     let steps=0;
     for(const {name,id,ik} of chains){
-      const keys=motion.switches.get(name);
+      const keys=duplicateSwitches.has(name)?undefined:motion.switches.get(name);
       if(keys&&keys[0].frame<=frame&&!interval(keys,frame)[0].enabled)continue;
       const goal=states[id].point.clone(),end=states[ik.target];
       if(!end)throw new Error('IK 目标索引无效。');
@@ -189,8 +211,9 @@ export function animator(model,motion,{ik=true}={}){
           const inverse=s.world.clone().invert();
           const u=end.point.clone().sub(s.point).applyQuaternion(inverse).normalize();
           const v=goal.clone().sub(s.point).applyQuaternion(inverse).normalize();
-          const angle=Math.min(Math.abs(ik.angle),Math.acos(Math.max(-1,Math.min(1,u.dot(v)))));
-          const axis=u.cross(v);
+          const dot=u.dot(v),angle=Math.min(Math.abs(ik.angle),Math.acos(Math.max(-1,Math.min(1,dot))));
+          let axis=temp.crossVectors(u,v);
+          if(dot<0&&axis.lengthSq()<1e-15)axis=oppositeAxis(u,s.rotation,link,bones[link.id].axis);
           if(angle<1e-7||axis.lengthSq()<1e-15)continue;
           s.rotation.multiply(Q().setFromAxisAngle(axis.normalize(),angle)).normalize();
           if(link.min){

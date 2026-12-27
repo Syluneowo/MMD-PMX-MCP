@@ -176,8 +176,11 @@ export function simulateCloth(model,animation,motion,options){
       if(!Number.isFinite(p.x+p.y+p.z)||p.lengthSq()>1e16)throw new Error('解算发散，请增加子步或降低外力。');
       p.toArray(resultPositions,3*id);
       delta.subVectors(p,base.fromArray(pose,3*id));
-      travel=Math.max(travel,delta.length());
-      if(offsets&&inv[i]){
+      const distance=delta.length();
+      travel=Math.max(travel,distance);
+      // No morph is needed for an unchanged point, even if its blended
+      // skin transform is singular in this pose.
+      if(offsets&&inv[i]&&distance>0){
         if(animation)animation.toBind(id,delta);
         delta.toArray(offsets,3*i);
       }

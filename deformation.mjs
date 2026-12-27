@@ -49,8 +49,9 @@ function scan(model,animation,options,base,record,repairFrame){
       const first=3*(selected.has(a)?i:j);
       for(let k=first;k<first+3;k++)seeds.add(model.indices[k]);
     });
+    let framePairs;
     const {result,lines,visible:draw}=detectClipping({...model,positions},{...options,cache,
-      reportPath:record,segmentLimit,onHit,limit:options.limit});
+      reportPath:record,segmentLimit,onHit,onPairs:pairs=>{framePairs=pairs;}});
     if(seeds?.size)repairFrame(positions,seeds);
     if(!visible){
       visible=draw;
@@ -65,7 +66,7 @@ function scan(model,animation,options,base,record,repairFrame){
     if(!crossing&&!coplanar)continue;
     affectedFrames++;firstContact??=frame;total+=crossing;
     if(worstFrame===null||crossing>peak){peak=crossing;worstFrame=frame;samples=result.samples;}
-    for(const p of result.pairs){
+    for(const p of framePairs){
       const key=p.a+'/'+p.b;
       if(!counts.has(key))counts.set(key,{a:p.a,b:p.b,nameA:p.nameA,nameB:p.nameB,firstFrame:frame,frames:0,peak:0});
       const item=counts.get(key);item.frames++;item.peak=Math.max(item.peak,p.crossing);
@@ -83,13 +84,29 @@ function neighbors(model,materials){
   const result=new Map();
   for(const id of materials){
     const m=model.materials[id];
-    for(let i=m.first*3;i<3*(m.first+m.count);i++)for(let k=0;k<3;k++){
+    for(let i=m.first*3;i<3*(m.first+m.count);i+=3)for(let k=0;k<3;k++){
       const v=model.indices[i+k];
       if(!result.has(v))result.set(v,new Set());
       result.get(v).add(model.indices[i+(k+1)%3]).add(model.indices[i+(k+2)%3]);
     }
   }
   return result;
+}
+
+// PMX stores Float32 coordinates. Rounding an already clamped target can
+// exceed the displacement budget. In that case search along the same ray,
+// testing the actual stored position and keeping the last safe fraction.
+function storeBounded(base,offset,origin,target,maxDisplacement,tmp){
+  target.toArray(base,offset);
+  if(tmp.fromArray(base,offset).distanceTo(origin)<=maxDisplacement)return;
+  let lo=0,hi=1;
+  for(let step=0;step<24;step++){
+    const t=(lo+hi)/2;
+    tmp.lerpVectors(origin,target,t).toArray(base,offset);
+    if(tmp.fromArray(base,offset).distanceTo(origin)<=maxDisplacement)lo=t;
+    else hi=t;
+  }
+  tmp.lerpVectors(origin,target,lo).toArray(base,offset);
 }
 
 export function repairClipping(model,animation,options){
@@ -142,7 +159,7 @@ export function repairClipping(model,animation,options){
       if(!d.lengthSq())continue;
       p.fromArray(original,3*i);
       d.add(tmp.fromArray(base,3*i).sub(p)).clampLength(0,maxDisplacement).add(p);
-      d.toArray(base,3*i);
+      storeBounded(base,3*i,p,d,maxDisplacement,tmp);
     }
     touched=false;delta.fill(0);
     trial=scan(model,animation,config,base,false,pass+1<passes?accumulate:null).result;

@@ -21,9 +21,10 @@ async function deformModel(model,kind,options){
   // Bind the preview to the exact model, motion and parameters. Output
   // locations, visualization and sample limits do not change the solution.
   const {apply,planId,reportPath,motionPath,limit,...settings}=options;
-  const digest=createHash('sha256').update('repair-v1').update(JSON.stringify(settings))
+  // v2 changes which vertices may move. Never accept a pre-fix preview.
+  const digest=createHash('sha256').update('repair-v2').update(JSON.stringify(settings))
     .update(String(model.raw.length)+':').update(model.raw).update(motion?.raw??'').digest('hex');
-  if(apply&&planId!==digest)throw new Error('模型、动作或修复参数已变更，请重新预演并使用新的 planId。');
+  if(apply&&planId!==digest)throw new Error('模型、动作、修复参数或算法版本已变更，请重新预演并使用新的 planId。');
   const data=repairClipping(model,animation,options);
   if(data.output)parsePmx(data.output,{deform:true});
   Object.assign(data.result,{planId:digest,applied:apply});

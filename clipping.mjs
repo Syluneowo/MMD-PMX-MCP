@@ -227,6 +227,8 @@ export function detectClipping(model,options){
   }
   if(!checkedPairs)throw new Error('没有可比较的三角面材质对，请检查范围、隐藏材质和 includeSelf。');
   pairs.sort((x,y)=>y.crossing-x.crossing||y.coplanar-x.coplanar);
+  // A pair outside the static top 100 can recur throughout a motion.
+  options.onPairs?.(pairs);
   const result={triangles,degenerate,skippedMaterials:skipped,checkedPairs,candidates,crossing,coplanar,
     includeCoplanar,epsilon,affectedPairs:pairs.length,pairs:pairs.slice(0,100),samples};
   if(options.reportPath)result.omittedSegments=omittedSegments;
