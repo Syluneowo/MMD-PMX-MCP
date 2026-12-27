@@ -1,0 +1,371 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none';script-src 'unsafe-inline';style-src 'unsafe-inline';base-uri 'none';form-action 'none'">
+<title>PMX · 骨架重定向对照</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--bg:#101820;--panel:#17232f;--rule:#30404f;--text:#e9f1f7;--muted:#a5b8c8;--mint:#64e4ca;--gold:#ffc479;--rose:#ff9a94}
+body{margin:0;height:100dvh;min-height:560px;display:grid;grid-template-rows:auto 1fr;background:var(--bg);color:var(--text);font:14px/1.5 "Segoe UI","Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
+header,section,aside,.views{min-width:0;min-height:0}
+header,.identity,#stats,.tools,.actions,.player,.topline,.tabs,.bottom,.model,.names,.meta{display:flex;align-items:center;gap:10px}
+header{justify-content:space-between;padding:15px 24px;border-bottom:1px solid var(--rule)}
+h1,h2,p{margin:0}h1{font-size:19px;letter-spacing:.04em}h2{font-size:16px}
+.brand{font:700 16px Consolas,monospace;letter-spacing:.08em;color:var(--mint);padding-right:13px;border-right:1px solid var(--rule)}
+#stats{gap:24px}#stats b{font-weight:600;margin-left:8px;color:var(--text)}#stats #scale{color:var(--gold)}
+#stats,.muted,.meta,.model small,.hint,#selection{font-size:12px;color:var(--muted)}
+main{display:grid;grid-template-columns:minmax(0,1fr) clamp(310px,26vw,390px);min-height:0}
+section{display:grid;grid-template-rows:auto 1fr auto}
+.tools,.player{padding:13px 18px;flex-wrap:wrap}
+.tools{justify-content:space-between;border-bottom:1px solid var(--rule)}
+.actions{gap:6px}button,select,input{font:inherit;color:inherit;min-width:0}
+button,select,#search{background:#1e2d3b;border:1px solid #374b5e;border-radius:6px;padding:6px 11px;cursor:pointer}
+button:hover,button[aria-pressed=true]{border-color:var(--mint);background:#203e41;color:var(--mint)}
+button:disabled,input:disabled,select:disabled{opacity:.45;cursor:default}
+:focus-visible{outline:2px solid var(--mint);outline-offset:2px}
+#zoomIn,#zoomOut,#prev,#next{min-width:34px;font-size:18px;line-height:21px}
+#box{margin-left:5px}#box[aria-pressed=true]{color:var(--gold);border-color:var(--gold);background:#433627}
+.views{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+.view{position:relative;overflow:hidden;min-height:0;--accent:var(--mint);background:radial-gradient(ellipse at 50% 45%,#213545,#101923 84%)}
+.view+.view{border-left:1px solid var(--rule);--accent:var(--gold)}
+.model,.picked{position:absolute;left:18px;right:18px;z-index:1;pointer-events:none}
+.model{top:15px;gap:8px}.model b{padding:2px 8px;border:1px solid currentColor;color:var(--accent);border-radius:5px;font-size:12px;white-space:nowrap}
+.model span,.picked,.names span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.model small{margin-left:auto;white-space:nowrap}.picked{bottom:15px;color:var(--accent);font-size:13px;text-align:center}
+canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:grab}
+canvas:active{cursor:grabbing}.boxing canvas{cursor:crosshair}
+.player{border-top:1px solid var(--rule)}#play{color:#11322f;background:var(--mint);border-color:var(--mint);font-weight:600}
+#time{flex:1;accent-color:var(--mint);cursor:pointer}#frame{font-family:Consolas,monospace;white-space:nowrap;text-align:center}
+aside{background:var(--panel);border-left:1px solid var(--rule);display:grid;grid-template-rows:auto minmax(0,1fr) auto}
+.summary{padding:18px 17px 11px}.topline{justify-content:space-between}
+.meter{height:4px;display:flex;overflow:hidden;border-radius:2px;background:#485967;margin:11px 0 17px}
+#filled{background:var(--mint)}#conflicts{background:var(--rose)}
+.tabs{gap:6px;flex-wrap:wrap}.tabs button{font-size:13px;flex:1 0 60px;white-space:nowrap;padding:6px 2px}
+#ambiguous[aria-pressed=true]{border-color:var(--rose);color:var(--rose);background:#422f35}
+#search{width:100%;margin-top:11px;background:#101b25;cursor:text;font-size:13px}
+#pairs{position:relative;overflow-y:auto;scrollbar-color:#516779 transparent;padding:3px 12px 10px}
+.row{display:block;width:100%;text-align:left;padding:10px 8px;border-color:transparent;border-bottom-color:var(--rule);background:none}
+.row[aria-pressed=true]{color:var(--text)}.names span{flex:1}.names i+span{color:var(--gold)}
+.names i{font-style:normal;color:var(--muted)}.meta{margin-top:4px;justify-content:space-between}
+.meta b{font-weight:500;color:var(--mint)}.meta .warning{color:var(--rose)}
+.empty{padding:22px;text-align:center;color:var(--muted)}
+.bottom{border-top:1px solid var(--rule);padding:12px 17px;justify-content:space-between}
+#selection{overflow-wrap:anywhere;max-height:6em;overflow:auto}#clear{font-size:12px;white-space:nowrap}
+@media (max-width:1000px),(max-aspect-ratio:11/10){
+  body{min-height:760px}main{grid-template-columns:1fr;grid-template-rows:minmax(385px,56dvh) minmax(310px,1fr)}
+  aside{border-left:none;border-top:1px solid var(--rule)}.summary{padding:11px 15px 8px}
+  .meter{margin:7px 0 10px}#search{margin-top:8px}.bottom{padding:8px 15px}
+  header{padding:13px 16px}#stats{gap:14px}.tools,.player{padding:10px 12px;gap:7px}
+}
+@media (max-width:670px){
+  header{display:block;padding:11px 13px}h1{font-size:17px}#stats{margin-top:7px;gap:5px 14px;flex-wrap:wrap}
+  #stats b{margin-left:4px}.tools,.player{padding:8px;gap:5px}.actions{gap:4px}.hint{display:none}
+  button,select{padding:5px 8px;font-size:13px}#zoomIn,#zoomOut,#prev,#next{min-width:29px}
+  .model,.picked{left:8px;right:8px;font-size:12px}.model{top:9px;gap:5px}.model b{padding:1px 5px}
+  .model small{position:absolute;top:25px}.picked{bottom:9px}#time{order:2;flex-basis:100%}#frame{margin-left:auto;font-size:12px}
+}
+</style>
+<header>
+  <div class="identity"><span class="brand">PMX</span><h1>骨架重定向对照</h1></div>
+  <div id="stats"><span>比例<b id="scale"></b></span><span>帧范围<b id="range"></b></span><span>采样<b id="samples"></b></span></div>
+</header>
+<main>
+  <section aria-label="骨架同步预览">
+    <div class="tools">
+      <div class="actions">
+        <button id="reset">全景</button><button id="front">正面</button><button id="side">侧面</button>
+        <button id="zoomOut" aria-label="缩小">−</button><button id="zoomIn" aria-label="放大">+</button>
+        <button id="box" aria-pressed="false" title="拖动框选已映射的骨骼，也可按住 Shift 拖动">框选</button>
+      </div>
+      <span class="hint">拖动旋转 · 滚轮缩放 · Shift 拖动框选</span>
+    </div>
+    <div class="views" id="views">
+      <div class="view">
+        <div class="model"><b>源</b><span id="sourceName"></span><small id="sourceCount"></small></div>
+        <canvas id="source" aria-label="源模型骨架"></canvas><div class="picked" id="sourcePicked"></div>
+      </div>
+      <div class="view">
+        <div class="model"><b>目标</b><span id="targetName"></span><small id="targetCount"></small></div>
+        <canvas id="target" aria-label="目标模型骨架"></canvas><div class="picked" id="targetPicked"></div>
+      </div>
+    </div>
+    <div class="player">
+      <button id="play">播放</button><button id="prev" aria-label="上一采样帧">‹</button><button id="next" aria-label="下一采样帧">›</button>
+      <input type="range" id="time" min="0" value="0" aria-label="采样帧"><span id="frame"></span>
+      <select id="speed" aria-label="回放速度"><option value=".25">0.25×</option><option value=".5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option></select>
+      <button id="loop" aria-pressed="false">循环</button>
+    </div>
+  </section>
+  <aside>
+    <div class="summary">
+      <div class="topline"><h2>骨骼映射</h2><span class="muted" id="coverage"></span></div>
+      <div class="meter"><i id="filled"></i><i id="conflicts"></i></div>
+      <div class="tabs" role="group" aria-label="筛选映射">
+        <button id="mapped">已匹配</button><button id="combined" hidden>合并</button><button id="ambiguous">冲突</button><button id="unmatched">未匹配</button><button id="excluded" hidden>排除</button>
+      </div>
+      <input type="search" id="search" aria-label="搜索骨骼名称或编号" placeholder="搜索骨骼名称或 #编号">
+    </div>
+    <div id="pairs" role="group" aria-label="骨骼列表，按上下方向键浏览"></div>
+    <div class="bottom"><p id="selection" role="status"></p><button id="clear">清除选择</button></div>
+  </aside>
+</main>
+<script type="application/json" id="data">@@PAYLOAD@@</script>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const data=JSON.parse($('data').textContent),{frameNumbers:frames,source,target,start,end}=data;
+const last=frames.length-1,clamp=(x,min,max)=>Math.min(max,Math.max(min,x));
+const methods={manual:'手动',exact:'同名',alias:'别名',normalized:'规范化名称',role:'骨骼角色',geometry:'几何推断'};
+const folded=new Set(data.combined.map(p=>p.source));
+const groups={mapped:data.pairs.map(p=>({...p,type:'mapped'})),
+  combined:data.combined.map(p=>({...p,type:'combined'})),
+  ambiguous:data.ambiguous.map(source=>({source,type:'ambiguous'})),
+  unmatched:data.unmatched.filter(i=>!folded.has(i)).map(source=>({source,type:'unmatched'})),
+  excluded:data.excluded.map(source=>({source,type:'excluded'}))};
+const rows=Object.values(groups).flat(),selected=new Set(),selectedTargets=new Set();
+const bone=(model,i)=>'#'+i+' '+model.bones[i].name;
+let filter='mapped',index=0,yaw=-.27,pitch=.12,zoom=1,boxing=false,drag=null;
+$('scale').textContent=Number(data.scale.toPrecision(5))+'×';
+$('range').textContent=start+' – '+end;
+$('samples').textContent=frames.length+' 帧 · 步长 '+data.step;
+$('coverage').textContent=groups.mapped.length+' / '+source.bones.length+' 个源骨骼';
+for(const key of ['mapped','ambiguous']){
+  $(key==='mapped'?'filled':'conflicts').style.width=100*groups[key].length/(source.bones.length||1)+'%';
+}
+
+// The orbit is shared. Fit each rig to its full sampled motion to avoid camera drift.
+const views=['source','target'].map((key,i)=>{
+  const model=data[key],canvas=$(key),ctx=canvas.getContext('2d');
+  $(key+'Name').textContent=model.name;$(key+'Count').textContent=model.bones.length+' 骨骼';
+  const lo=[Infinity,Infinity,Infinity],hi=[-Infinity,-Infinity,-Infinity];
+  for(const frame of model.frames)for(let j=0;j<frame.length;j++){
+    const k=j%3;lo[k]=Math.min(lo[k],frame[j]);hi[k]=Math.max(hi[k],frame[j]);
+  }
+  const center=lo.map((n,k)=>(n+hi[k])/2),size=lo.map((n,k)=>hi[k]-n);
+  const byBone=[];
+  for(const row of rows)if(row[key]!=null)byBone[row[key]]??=row;
+  return {key,model,canvas,ctx,byBone,center,size,points:model.bones.map(()=>[0,0,0]),color:i?'#ffc479':'#64e4ca'};
+});
+function draw(view){
+  const {canvas,ctx:c,model,center,size,points,color,byBone}=view;
+  const w=canvas.clientWidth,h=canvas.clientHeight,dpr=Math.min(2,devicePixelRatio);
+  if(!w||!h)return;
+  if(canvas.width!==Math.round(w*dpr)||canvas.height!==Math.round(h*dpr)){
+    canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr);
+  }
+  c.setTransform(dpr,0,0,dpr,0,0);c.clearRect(0,0,w,h);
+  if(!points.length)return;
+  const ca=Math.cos(yaw),sa=Math.sin(yaw),cp=Math.cos(pitch),sp=Math.sin(pitch);
+  const reach=Math.hypot(size[0],size[2]),span=Math.max(.001,reach,size[1]);
+  const px=zoom*Math.min(.83*w/Math.max(reach,span*.38),Math.max(20,h-112)/(size[1]+reach*.18||span));
+  function project(x,y,z,out=[]){
+    const depth=sa*x+ca*z;
+    out[0]=w/2+px*(ca*x-sa*z);out[1]=h/2+8-px*(cp*y+sp*depth);out[2]=cp*depth-sp*y;
+    return out;
+  }
+  c.lineWidth=1;c.beginPath();
+  const unit=span/10,ground=-size[1]/2;
+  for(let i=-7;i<=7;i++){
+    c.moveTo(...project(i*unit,ground,-7*unit));c.lineTo(...project(i*unit,ground,7*unit));
+    c.moveTo(...project(-7*unit,ground,i*unit));c.lineTo(...project(7*unit,ground,i*unit));
+  }
+  c.strokeStyle='#6d8fa32d';c.stroke();
+  const coords=model.frames[index];
+  for(let i=0,j=0;i<points.length;i++,j+=3)
+    project(coords[j]-center[0],coords[j+1]-center[1],coords[j+2]-center[2],points[i]);
+  const radius=clamp(Math.min(w,h)/115,2,4.2)*(points.length>180 ? .65 : 1);
+  const picked=i=>view.key==='target'?selectedTargets.has(i):selected.has(byBone[i]);
+  // Paint selected bones last, including their joints when several chains coincide.
+  for(let pass=0;pass<=(selected.size?1:0);pass++){
+    for(let i=0;i<points.length;i++){
+      const row=byBone[i],parent=points[model.bones[i].parent];
+      if(!parent||Number(picked(i))!==pass)continue;
+      const [x,y,z]=points[i],[a,b]=parent,dx=x-a,dy=y-b,len=Math.hypot(dx,dy);
+      if(len<.5)continue;
+      const width=Math.min(len*.11,1.6*radius)/len,mx=a+.2*dx,my=b+.2*dy;
+      c.fillStyle=pass?'#ffffff':row?.type==='mapped'?color:'#7890a5';
+      c.globalAlpha=pass?1:selected.size ? .28 : clamp(.82-z/span*.32,.56,.96);
+      c.beginPath();c.moveTo(a,b);c.lineTo(mx-dy*width,my+dx*width);c.lineTo(x,y);c.lineTo(mx+dy*width,my-dx*width);c.closePath();c.fill();
+      c.strokeStyle=c.fillStyle;c.lineWidth=pass?2:1;c.stroke();
+      c.globalAlpha*=.38;c.fillStyle='#172a3e';c.beginPath();c.moveTo(a,b);c.lineTo(mx-dy*width,my+dx*width);c.lineTo(x,y);c.fill();
+    }
+    for(let i=0;i<points.length;i++){
+      const row=byBone[i],[x,y]=points[i];
+      if(Number(picked(i))!==pass)continue;
+      c.globalAlpha=!pass&&selected.size ? .42 : 1;
+      c.fillStyle=pass?'#fff':row?.type==='mapped'?color:row?.type==='ambiguous'?'#ff9a94':'#8da3b6';
+      c.strokeStyle=pass?color:'#142333';c.lineWidth=pass?2.5:1;
+      c.beginPath();c.arc(x,y,pass?radius+3:radius,0,Math.PI*2);c.fill();c.stroke();
+    }
+  }
+  c.globalAlpha=1;
+  if(drag?.box&&drag.view===view){
+    const {x,y,dx,dy}=drag;
+    c.fillStyle=color+'21';c.fillRect(x,y,dx,dy);c.strokeStyle=color;c.lineWidth=1;c.strokeRect(x,y,dx,dy);
+  }
+}
+let pending=false,dirty=true,playing=false,loop=false,epoch=0,clockFrame=0;
+function request(){if(!pending){pending=true;requestAnimationFrame(render);}}
+function invalidate(){dirty=true;request();}
+function setFrame(i){
+  index=clamp(i,0,last);$('time').value=index;
+  $('time').setAttribute('aria-valuetext','第 '+frames[index]+' 帧');
+  $('frame').textContent=frames[index]+' / '+end;dirty=true;
+}
+function render(now){
+  pending=false;
+  if(playing){
+    const next=clockFrame+Math.floor(Math.max(0,now-epoch)*30*Number($('speed').value)/1000+1e-8);
+    const value=loop?start+(next-start)%(end-start+1):Math.min(next,end);
+    // The final sample may be closer to the previous sample than the normal stride.
+    let lo=0,hi=last;
+    while(lo<hi){const mid=Math.ceil((lo+hi)/2);if(frames[mid]<=value)lo=mid;else hi=mid-1;}
+    if(index!==lo)setFrame(lo);
+    if(!loop&&next>=end)pause();
+  }
+  if(dirty){views.forEach(draw);dirty=false;}
+  if(playing)request();
+}
+function pause(){playing=false;$('play').textContent='播放';}
+function seek(i){pause();setFrame(i);request();}
+function restart(){clockFrame=frames[index];epoch=performance.now();}
+$('time').max=last;
+for(const id of ['play','prev','next','time','speed','loop'])$(id).disabled=!last;
+$('play').onclick=()=>{
+  if(playing){pause();return;}
+  if(index===last)setFrame(0);
+  playing=true;restart();$('play').textContent='暂停';request();
+};
+$('prev').onclick=()=>seek(index-1);$('next').onclick=()=>seek(index+1);
+$('time').oninput=()=>seek(Number($('time').value));
+$('speed').onchange=()=>{if(playing)restart();};
+$('loop').onclick=()=>{loop=!loop;$('loop').setAttribute('aria-pressed',String(loop));};
+
+const list=$('pairs');
+function add(parent,tag,text,cls){
+  const el=document.createElement(tag);
+  if(cls)el.className=cls;
+  el.textContent=text;parent.append(el);return el;
+}
+function markRows(scroll){
+  let first;
+  for(const button of list.children)if(button.row){
+    const on=selected.has(button.row);
+    button.setAttribute('aria-pressed',String(on));button.tabIndex=-1;
+    if(on)first??=button;
+  }
+  const current=document.activeElement?.parentNode===list?document.activeElement:first??list.querySelector('button');
+  if(current)current.tabIndex=0;
+  if(scroll&&first)list.scrollTop=first.offsetTop-(list.clientHeight-first.offsetHeight)/2;
+}
+function showList(){
+  for(const key of Object.keys(groups))$(key).setAttribute('aria-pressed',String(filter===key));
+  const query=$('search').value.trim().toLowerCase();
+  list.replaceChildren();
+  for(const row of groups[filter]){
+    const a=bone(source,row.source),b=row.target==null?'':bone(target,row.target);
+    if(query&&!(a+' '+b).toLowerCase().includes(query))continue;
+    const button=add(list,'button','','row');button.row=row;
+    const names=add(button,'span','','names'),meta=add(button,'span','','meta');
+    add(names,'span',a);
+    if(b){
+      add(names,'i','→');add(names,'span',b);
+      if(filter==='combined')add(meta,'b','控制轨道已合并到目标关节');
+      else{
+        add(meta,'span',methods[row.method]??row.method);
+        add(meta,'b','置信度 '+Math.round(row.confidence*100)+'%');
+      }
+    }else if(filter==='ambiguous')add(meta,'span','映射冲突 · 需手动确认','warning');
+    else if(filter==='excluded')add(meta,'span','已按指定索引排除');
+    else add(meta,'span','未找到匹配的目标骨骼');
+    button.onclick=()=>choose(selected.size===1&&selected.has(row)?[]:[row]);
+  }
+  if(!list.children.length)add(list,'p',query?'没有匹配的结果':'此分类暂无骨骼','empty');
+  list.scrollTop=0;markRows(true);
+}
+function choose(items,reveal=false){
+  selected.clear();selectedTargets.clear();
+  for(const row of items){selected.add(row);if(row.target!=null)selectedTargets.add(row.target);}
+  if(reveal&&items.length){filter=items[0].type;$('search').value='';showList();}
+  else markRows(false);
+  const one=items[0];
+  $('selection').textContent=!items.length?'点击骨骼或列表行，两侧同步高亮。':
+    items.length>1?'已框选 '+items.length+' 组映射':bone(source,one.source)+(one.target==null?' · 仅源骨架':' → '+bone(target,one.target));
+  for(const {key,model} of views){
+    $(key+'Picked').textContent=!items.length?'':items.length>1?'已选 '+items.length+' 个骨骼':
+      one[key]==null?'无对应骨骼':bone(model,one[key]);
+  }
+  $('clear').disabled=!items.length;invalidate();
+}
+for(const [key,items] of Object.entries(groups)){
+  if(items.length)$(key).hidden=false;
+  $(key).textContent+=' '+items.length;
+  $(key).onclick=()=>{filter=key;$('search').value='';showList();};
+}
+$('search').oninput=showList;$('clear').onclick=()=>choose([]);
+function setBox(on){
+  boxing=on;$('box').setAttribute('aria-pressed',String(on));$('views').classList.toggle('boxing',on);
+}
+$('box').onclick=()=>setBox(!boxing);
+$('reset').onclick=()=>{yaw=-.27;pitch=.12;zoom=1;setBox(false);invalidate();};
+$('front').onclick=()=>{yaw=0;pitch=0;invalidate();};
+$('side').onclick=()=>{yaw=Math.PI/2;pitch=0;invalidate();};
+function magnify(factor){zoom=clamp(zoom*factor,.3,8);invalidate();}
+$('zoomIn').onclick=()=>magnify(1.25);$('zoomOut').onclick=()=>magnify(.8);
+for(const view of views){
+  const {canvas,points,byBone}=view;
+  canvas.onwheel=e=>{if(!e.ctrlKey){e.preventDefault();magnify(Math.exp(-e.deltaY*.0015));}};
+  canvas.onpointerdown=e=>{
+    if(e.button!==0||drag)return;
+    canvas.setPointerCapture(e.pointerId);
+    drag={view,id:e.pointerId,x:e.offsetX,y:e.offsetY,dx:0,dy:0,box:boxing||e.shiftKey,yaw,pitch};
+    if(drag.box)pause();
+  };
+  canvas.onpointermove=e=>{
+    if(drag?.id!==e.pointerId)return;
+    drag.dx=e.offsetX-drag.x;drag.dy=e.offsetY-drag.y;
+    if(!drag.box){
+      yaw=drag.yaw+drag.dx*.009;pitch=clamp(drag.pitch-drag.dy*.009,-1.45,1.45);
+    }
+    invalidate();
+  };
+  canvas.onpointerup=e=>{
+    if(drag?.id!==e.pointerId)return;
+    const {x,y,box}=drag,dx=e.offsetX-x,dy=e.offsetY-y;
+    if(Math.hypot(dx,dy)<4){
+      let best=e.pointerType==='touch'?19:12,hit;
+      for(let i=0;i<points.length;i++){
+        const distance=Math.hypot(points[i][0]-x,points[i][1]-y);
+        if(byBone[i]&&distance<best){best=distance;hit=byBone[i];}
+      }
+      choose(hit?[hit]:[],true);
+    }else if(box){
+      const hits=[];
+      for(let i=0;i<points.length;i++){
+        const [a,b]=points[i];
+        if(byBone[i]?.type==='mapped'&&(a-x)*(a-x-dx)<=0&&(b-y)*(b-y-dy)<=0)hits.push(byBone[i]);
+      }
+      choose(hits,true);
+    }
+    drag=null;invalidate();
+  };
+  canvas.onlostpointercapture=e=>{if(drag?.id===e.pointerId){drag=null;invalidate();}};
+}
+window.addEventListener('keydown',e=>{
+  if(e.defaultPrevented||e.isComposing||e.ctrlKey||e.metaKey||e.altKey||e.shiftKey||e.target.matches('input,select'))return;
+  if(e.code==='Escape'){drag=null;setBox(false);choose([]);return;}
+  if(e.target.row){
+    const row={ArrowUp:e.target.previousElementSibling,ArrowDown:e.target.nextElementSibling,Home:list.firstElementChild,End:list.lastElementChild}[e.code];
+    if(row!==undefined){
+      e.preventDefault();if(row){e.target.tabIndex=-1;row.tabIndex=0;row.focus();}return;
+    }
+  }
+  if(e.code==='Space'&&e.target.matches('button,#selection'))return;
+  const id={ArrowLeft:'prev',ArrowRight:'next',Space:'play'}[e.code];
+  if(id&&!$(id).disabled){e.preventDefault();if(id!=='play'||!e.repeat)$(id).click();}
+});
+setFrame(0);showList();choose([]);
+new ResizeObserver(invalidate).observe($('views'));
+</script>
+</html>

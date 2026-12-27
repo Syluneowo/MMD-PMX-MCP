@@ -13,6 +13,7 @@
 /src/*
 !/src/*.cs
 !/src/CollisionReport.html
+!/src/RetargetReport.html
 /test/*
 !/test/*.mjs
 /docs/*

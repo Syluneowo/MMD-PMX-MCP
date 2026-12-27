@@ -21,13 +21,54 @@ namespace MmdPmx {
             throw new FileNotFoundException("Missing "+exe);
         return Path.GetFullPath(path);
     }
-    static List<Process> Live(string app) {
+    sealed class AppInstance {
+        internal int Id;
+        internal long Started;
+        internal string MainWindowTitle;
+        internal string Token(H main){return Id+"-"+main.ToInt64()+"-"+Started;}
+    }
+    [DllImport("kernel32.dll")] static extern bool ProcessIdToSessionId(int pid,out int session);
+    [DllImport("kernel32.dll")] static extern Microsoft.Win32.SafeHandles.SafeProcessHandle OpenProcess(uint access,bool inherit,int pid);
+    [DllImport("kernel32.dll",CharSet=CharSet.Unicode)] static extern bool QueryFullProcessImageName(
+        Microsoft.Win32.SafeHandles.SafeProcessHandle process,uint flags,StringBuilder path,ref int count);
+    [DllImport("kernel32.dll")] static extern bool GetProcessTimes(Microsoft.Win32.SafeHandles.SafeProcessHandle process,
+        out long created,out long exited,out long kernel,out long user);
+    static long Started(int pid,string path,int session) {
+        int ownerSession;
+        if(!ProcessIdToSessionId(pid,out ownerSession)||ownerSession!=session)return 0;
+        using(var handle=OpenProcess(0x1000,false,pid)){ // PROCESS_QUERY_LIMITED_INFORMATION
+            int size=32768;
+            var image=new StringBuilder(size);
+            long created,exited,kernel,user;
+            if(handle.IsInvalid || !QueryFullProcessImageName(handle,0,image,ref size)
+                || !String.Equals(image.ToString(),path,StringComparison.OrdinalIgnoreCase)
+                || !GetProcessTimes(handle,out created,out exited,out kernel,out user) || exited!=0)return 0;
+            return DateTime.FromFileTimeUtc(created).Ticks;
+        }
+    }
+    static List<AppInstance> Live(string app) {
         string path=PathFor(app);
-        var found = new List<Process>();
+        var candidates=new HashSet<int>();
+        // Keep launch detection for applications that have not created a window yet.
         foreach(var p in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(path))) {
-            try {
-                if(p.SessionId==Process.GetCurrentProcess().SessionId && String.Equals(p.MainModule.FileName,path,StringComparison.OrdinalIgnoreCase)) found.Add(p);
-            } catch (InvalidOperationException) {} catch(System.ComponentModel.Win32Exception) {}
+            using(p)candidates.Add(p.Id);
+        }
+        // The .NET Framework process list can be incomplete. A window class
+        // supplies a candidate PID only. Always check the session and exact image.
+        EnumWindows(delegate(H h,H tag){
+            string kind=Class(h);
+            if(app=="mmd" ? kind=="Polygon Movie Maker" : kind.StartsWith("WindowsForms10.Window.",StringComparison.Ordinal))
+                candidates.Add(Owner(h));
+            return true;
+        },H.Zero);
+        int session;
+        using(var self=Process.GetCurrentProcess())session=self.SessionId;
+        var found=new List<AppInstance>();
+        foreach(int pid in candidates){
+            long start=Started(pid,path,session);
+            if(start==0)continue;
+            H main=Windows(pid,H.Zero).FirstOrDefault(h=>GetParent(h)==H.Zero);
+            found.Add(new AppInstance{Id=pid,Started=start,MainWindowTitle=main==H.Zero?"":Title(main)});
         }
         return found;
     }
@@ -42,8 +83,8 @@ namespace MmdPmx {
     [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int GetClassName(H h,StringBuilder name,int count);
     [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int GetWindowText(H h,StringBuilder name,int count);
     [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int GetWindowLong(H h,int index);
-    [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern H SendMessageTimeout(H h,uint msg,H w,H l,uint flags,uint ms,out H result);
-    [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern H SendMessageTimeout(H h,uint msg,H w,StringBuilder l,uint flags,uint ms,out H result);
+    [DllImport("user32.dll",CharSet=CharSet.Unicode,SetLastError=true)] static extern H SendMessageTimeout(H h,uint msg,H w,H l,uint flags,uint ms,out H result);
+    [DllImport("user32.dll",CharSet=CharSet.Unicode,SetLastError=true)] static extern H SendMessageTimeout(H h,uint msg,H w,StringBuilder l,uint flags,uint ms,out H result);
     [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern bool PostMessage(H h,uint msg,H w,H l);
     static int Owner(H h){int pid; GetWindowThreadProcessId(h,out pid);return pid;}
     static List<H> Windows(int pid,H parent) {
@@ -56,13 +97,13 @@ namespace MmdPmx {
     static string Title(H h) { var b=new StringBuilder(512); GetWindowText(h,b,512);return b.ToString(); }
     static long Send(H h,uint m,int w,int l) {
         H r; if(SendMessageTimeout(h,m,new H(w),new H(l),0x23,2500,out r)==H.Zero)
-            throw new TimeoutException("MMD did not respond; check the application before retrying");
+            throw new TimeoutException("MMD did not respond (Win32 "+Marshal.GetLastWin32Error()+", message "+m+"). Check the application before retrying.");
         return r.ToInt64();
     }
     static string Text(H h, uint msg=13, int index=0) {
         var b=new StringBuilder(1024); H n;
         if(SendMessageTimeout(h,msg,new H(msg==13 ? b.Capacity : index),b,0x23,2500,out n)==H.Zero)
-            throw new TimeoutException("MMD control unresponsive");
+            throw new TimeoutException("MMD control unresponsive (Win32 "+Marshal.GetLastWin32Error()+", message "+msg+").");
         return b.ToString();
     }
     // Only named bridge operations are dispatched.
@@ -85,7 +126,6 @@ namespace MmdPmx {
         if(app!="mmd") throw new ArgumentException("Only MMD supports this operation");
         if(req.ContainsKey("pid")) live=live.Where(p=>p.Id==req.N("pid")).ToList();
         if(live.Count!=1)throw new InvalidOperationException("Select exactly one running MMD process using pid.");
-        if(live[0].HasExited)throw new InvalidOperationException("MMD closed.");
         return Mmd(live[0],req);
     }
     static void Main() {
@@ -157,7 +197,9 @@ namespace MmdPmx {
         if(!buttons.SequenceEqual(new[]{1,2}) || Item(h,1,"Button",false)==H.Zero || Item(h,2,"Button",false)==H.Zero) return null;
         return pid+"-"+h.ToInt64();
     }
-    static object State(int pid,H main) {
+    static object State(AppInstance p,H main) {
+        int pid=p.Id;
+        if(Owner(main)!=pid)throw new InvalidOperationException("MMD closed.");
         var dialogs=Prompts(pid,main).Select(h=>new {title=Title(h),modelPrompt=ModelPrompt(pid,main,h),controls=Windows(pid,h).Where(c=>new[]{"Static","Button","Edit"}.Contains(Class(c)))
             .Take(14).Select(c=>new {kind=Class(c),id=GetDlgCtrlID(c),text=Text(c)}).ToArray()}).ToArray();
         H models=Item(main,436,"ComboBox",false);
@@ -167,7 +209,7 @@ namespace MmdPmx {
         int selected=models==H.Zero?-1:(int)Send(models,0x147,0,0);
         int frame;
         string button=Field(main,408,"Button");
-        return new {pid=pid,instance=pid+"-"+main.ToInt64()+"-"+Process.GetProcessById(pid).StartTime.ToUniversalTime().Ticks, title=Title(main),enabled=IsWindowEnabled(main),dialogs=dialogs,
+        return new {pid=pid,instance=p.Token(main), title=Title(main),enabled=IsWindowEnabled(main),dialogs=dialogs,
             frame=Int32.TryParse(Field(main,417),out frame)?(int?)frame:null,
             slots=labels,selectedSlot=selected,selectedName=Field(main,436,"ComboBox"),displayedMorphs=morphs,
             displayedBoneTransform=selected<=0?null:new {translation=new[]{Field(main,544),Field(main,545),Field(main,546)},
@@ -177,14 +219,14 @@ namespace MmdPmx {
               rotation=new[]{Field(main,547),Field(main,548),Field(main,549)},distance=Field(main,550),fov=Field(main,448)},
             light=Field(main,461)==null ? null : new{rgb=new[]{Field(main,461),Field(main,462),Field(main,463)},direction=new[]{Field(main,464),Field(main,465),Field(main,466)}}};
     }
-    static object Mmd(Process p,Map req) {
+    static object Mmd(AppInstance p,Map req) {
         int pid=p.Id;
         H main=MainWindow(pid);
         if(main==H.Zero)throw new InvalidOperationException("MMD window not ready");
         string op=req.S("op");
-        if(req.ContainsKey("instance") && req.S("instance")!=pid+"-"+main.ToInt64()+"-"+p.StartTime.ToUniversalTime().Ticks)
+        if(req.ContainsKey("instance") && req.S("instance")!=p.Token(main))
             throw new InvalidOperationException("MMD instance changed.");
-        if(op=="state")return State(pid,main);
+        if(op=="state")return State(p,main);
         if(op=="effects")return Effects(main);
 
         // Only a new destination can be handed to the AVI dialog.
@@ -200,7 +242,7 @@ namespace MmdPmx {
                 Thread.Sleep(100);
                 if(!req.Flag("accept") || ListSlots(Item(main,436,"ComboBox",false)).Length>previous || Prompts(pid,main).Any(h=>h!=open[0]))break;
             }
-            return State(pid,main);
+            return State(p,main);
         }
         if(!IsWindowEnabled(main) || Prompts(pid,main).Length!=0)
             throw new InvalidOperationException("MMD has an open dialog; read mmd_state first.");
@@ -246,7 +288,7 @@ namespace MmdPmx {
             Drop(main,req.S("path"));Thread.Sleep(550);break;
         default:throw new ArgumentException("Unknown MMD operation");
         }
-        return State(pid,main);
+        return State(p,main);
     }
  }
 }

@@ -2,7 +2,8 @@
 // stay in the PMX coordinate system. Texture paths are never opened.
 export const maxModelBytes=256*1024*1024;
 
-export function parsePmx(data,{deform=false,inspectNames=false}={}){
+export function parsePmx(data,{deform=false,inspectNames=false,skeleton=false}={}){
+  const readSkeleton=deform&&skeleton;
   let pos=0;
   function check(ok,what){
     if(!ok)throw new Error('PMX '+what+'（偏移 '+pos+'）。');
@@ -35,15 +36,20 @@ export function parsePmx(data,{deform=false,inspectNames=false}={}){
   const sizes=[u8(),u8(),u8(),u8(),u8(),u8()];
   check(uv<=4 && sizes.every(x=>[1,2,4].includes(x)),'索引宽度或追加 UV 数量无效');
   const [vertex,texture,material,bone,morph,body]=sizes;
-  function text(keep=false,full=false){
-    const n=count(16*1024*1024,'文本字节');
+  function text(keep=false,full=false,field){
+    const n=field?count(64*1024,field+'字节（上限 64 KiB）'):count(16*1024*1024,'文本字节');
     check(encoding==='utf8'||n%2===0,'UTF-16 文本长度异常');
     const start=take(n);
     if(!keep)return;
-    // Inspection filters and groups by the entire PMX label. Keep short
-    // display strings for playback, reports and all other reader clients.
+    // Inspection and skeleton matching need whole labels. Playback and
+    // reports keep their original short display strings.
     if(full)return data.toString(encoding,start,start+n);
     return data.toString(encoding,start,start+Math.min(n,512)).slice(0,120);
+  }
+  function trackNames(kind){
+    if(readSkeleton)return {name:text(true,true,kind+'名称'),englishName:text(true,true,kind+'英文名称')};
+    const name=text(deform,inspectNames);text();
+    return {name};
   }
   const name=text(true);text();text();text();
   const vertexCount=count(2_000_000,'顶点');
@@ -105,14 +111,19 @@ export function parsePmx(data,{deform=false,inspectNames=false}={}){
   const bones=[],morphs=[],softMeshes=[];
   const boneCount=count(deform?32768:200_000,'骨骼');
   for(let n=boneCount;n>0;n--){
-    const label=text(deform,inspectNames);text();
+    const names=trackNames('骨骼');
     const position=vec(),parent=index(bone),layer=index(4);
     const bits=u16();
-    const item={name:label,position,parent,layer,bits};
-    take(bits&1?bone:12);
+    const item={...names,position,parent,layer,bits};
+    if(!readSkeleton)take(bits&1?bone:12);
+    else if(bits&1)item.tailIndex=index(bone);
+    else item.tailOffset=vec();
     if(bits&0x300)item.grant={source:index(bone),factor:number()};
     if(bits&0x400)item.axis=vec();
-    if(bits&0x800)take(24);
+    if(bits&0x800){
+      if(readSkeleton)item.localAxes={x:vec(),z:vec()};
+      else take(24);
+    }
     if(bits&0x2000)take(4);
     if(bits&0x20){
       const target=index(bone),loops=index(4),angle=number(),links=[];
@@ -128,11 +139,11 @@ export function parsePmx(data,{deform=false,inspectNames=false}={}){
   const offsetBytes=[morph+4,vertex+12,bone+28,vertex+16,vertex+16,vertex+16,vertex+16,vertex+16,material+113,morph+4,body+25];
   const morphStart=pos;
   for(let n=count(100_000,'表情');n>0;n--){
-    const label=text(deform,inspectNames);text();take(1);
+    const names=trackNames('表情');take(1);
     const kind=u8();check(kind<=(version===2?8:10),'未知表情类型');
     const length=count(12_000_000,'表情偏移');
     const start=take(length*offsetBytes[kind]);
-    if(deform)morphs.push({name:label,kind,length,start});
+    if(deform)morphs.push({...names,kind,length,start});
   }
   const nodeStart=pos,nodeCount=count(100_000,'显示组');
   for(let n=nodeCount;n>0;n--){

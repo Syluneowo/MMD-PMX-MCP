@@ -8,6 +8,7 @@ import {join} from 'node:path';
 import assert from 'node:assert/strict';
 import {tools} from '../tools.mjs';
 import {garment,alternateNames} from './garment.mjs';
+import {retargetFixture} from './retarget-fixture.mjs';
 const root=fileURLToPath(new URL('../',import.meta.url));
 const proc=spawn('codex.exe',['app-server','--listen','stdio://'],{cwd:root,stdio:['pipe','pipe','ignore'],windowsHide:true});
 const outstanding=new Map();
@@ -55,6 +56,24 @@ try{
   if(process.env.MMD_PID)assert.equal(mmd.length,1,'Specified MMD instance unavailable');
   if(process.env.PMX_PID)assert.equal(pmx.length,1,'Specified PMXEditor instance unavailable');
   const report={checkedAt:new Date().toISOString(),server:name,tools:names,connected:{mmd:mmd.length,pmx:pmx.length}};
+  if(process.env.PMX_RETARGET_CHECK==='1'){
+    const {source,target,motion}=retargetFixture();
+    await mkdir(join(root,'local'),{recursive:true});
+    const dir=await mkdtemp(join(root,'local','codex-retarget-'));
+    const pair={sourcePath:join(dir,'Pilot.pmx'),path:join(dir,'Scout.pmx')};
+    const input={...pair,motionPath:join(dir,'Pilot.vmd')};
+    await writeFile(pair.sourcePath,source);await writeFile(pair.path,target);await writeFile(input.motionPath,motion);
+    const match=await call('pmx_match_skeleton',pair);
+    assert.equal(match.matched,23);
+    const plan=await call('pmx_retarget_motion',{...input,reportPath:join(dir,'Compare.html')});
+    assert(!plan.applied);assert.equal(plan.scale,1.5);
+    const done=await call('pmx_retarget_motion',{...input,apply:true,planId:plan.planId,outputPath:join(dir,'Scout.vmd')});
+    assert(done.applied);
+    const check=await call('pmx_inspect_motion',{path:pair.path,motionPath:done.outputPath,section:'bones',unmatchedOnly:true});
+    assert.equal(check.total,0);assert.equal(check.motion.bones.matched,plan.boneTracks);
+    assert.deepEqual(await readFile(pair.path),target);assert.deepEqual(await readFile(input.motionPath),motion);
+    report.retarget={matched:match.matched,frames:done.frames,tracks:done.boneTracks,keys:done.boneKeys,scale:done.scale};
+  }
   if(process.env.PMX_MOTION_CHECK==='1'){
     const {pmx,vmd}=garment();
     await mkdir(join(root,'local'),{recursive:true});

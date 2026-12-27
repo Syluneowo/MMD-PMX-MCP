@@ -27,7 +27,8 @@ const probe=z.strictObject({
 // One worker per request also prevents a failed simulation from contaminating the next.
 async function compute(path,kind,options,signal){
   signal?.throwIfAborted();
-  const worker=new Worker(new URL('./collision-worker.mjs',import.meta.url),{
+  const script=kind==='match'||kind==='retarget'?'./retarget-worker.mjs':'./collision-worker.mjs';
+  const worker=new Worker(new URL(script,import.meta.url),{
     workerData:{path,kind,options},execArgv:[],stdout:true,stderr:true,resourceLimits:{maxOldGenerationSizeMb:512}
   });
   worker.stdout.resume();worker.stderr.resume();
@@ -54,12 +55,13 @@ async function diagnose(kind,a,activePmx,signal){
   if(path&&(pid!==undefined||revision!==undefined))throw new Error('读取磁盘副本时不能同时传 pid 或 revision。');
   const output=reportPath&&await validatePath(reportPath,['.html'],true);
   const csv=csvPath&&await validatePath(csvPath,['.csv'],true);
-  const remap=kind==='remap',pmxTarget=remap?undefined:outputPath||bakePath;
+  const motionOnly=kind==='remap'||kind==='retarget',pmxTarget=motionOnly?undefined:outputPath||bakePath;
   const pmx=pmxTarget&&await validatePath(pmxTarget,['.pmx'],true);
-  const motionTarget=remap?outputPath:bakePath&&pmx.slice(0,-4)+'.vmd';
+  const motionTarget=motionOnly?outputPath:bakePath&&pmx.slice(0,-4)+'.vmd';
   const vmd=motionTarget&&await validatePath(motionTarget,['.vmd'],true);
   for(const target of [pmx,vmd,output,csv])if(target&&await exists(target))throw new Error('输出路径已存在，请使用新文件名。');
   if(options.motionPath)options.motionPath=await validatePath(options.motionPath,['.vmd']);
+  if(options.sourcePath)options.sourcePath=await validatePath(options.sourcePath,['.pmx']);
   let source,folder,snapshot,reply;
   try{
     if(path){
@@ -75,7 +77,8 @@ async function diagnose(kind,a,activePmx,signal){
       signal?.throwIfAborted();
       await activePmx({pid:info.pid,revision:info.revision,path:snapshot},'export');
     }
-    if(remap)options.source=source;
+    if(kind==='remap')options.source=source;
+    if(kind==='retarget')options.targetSource=source;
     reply=await compute(snapshot||source.path,kind,{...options,reportPath:!!output,bakePath:!!bakePath},signal);
     signal?.throwIfAborted();
     if(snapshot&&(pmx||vmd)&&(await activePmx({pid:source.pid},'summary')).revision!==source.revision)
@@ -91,7 +94,7 @@ async function diagnose(kind,a,activePmx,signal){
     delete reply.result.rows;
     if(reply.result.before)delete reply.result.before.rows;
   }
-  return {source,...reply.result,reportPath:output,csvPath:csv,outputPath:remap?vmd:pmx,outputMotionPath:vmd};
+  return {source,...reply.result,reportPath:output,csvPath:csv,outputPath:motionOnly?vmd:pmx,outputMotionPath:vmd};
 }
 
 export function registerCollisions({tool,pid,revision,file,dest,activePmx}){
@@ -120,6 +123,28 @@ export function registerCollisions({tool,pid,revision,file,dest,activePmx}){
     if(a.apply&&(!a.planId||!a.outputPath||(!a.path&&!a.revision)))throw new Error('导出需要预演的 planId、新 outputPath 和编辑器 revision 或原始 path。');
     if(!a.apply&&(a.outputPath||a.planId))throw new Error('预演时请省略 outputPath 和 planId。');
   }
+  const boneIndex=z.int().min(0).max(32767);
+  const skeleton={...source,sourcePath:file.describe('动作原本使用的源模型 PMX。path 或编辑器快照指定目标模型。'),
+    overrides:z.array(z.strictObject({source:boneIndex,target:boneIndex})).max(4096).default([])
+      .describe('优先采用的源、目标 PMX 骨骼索引对。索引从 0 开始，须一对一。'),
+    exclude:z.array(boneIndex).max(32768).default([]).describe('排除的源骨骼索引。'),
+    useGeometry:z.boolean().default(true).describe('名称匹配后，按已匹配父骨、子链结构、方向和长度推断其余唯一配对。')};
+  tool('pmx_match_skeleton','自动匹配两个 PMX 骨架，按中日英名称、别名、人体关节及层级几何判断。列出配对依据、歧义和漏配，估算动作位移比例。sourcePath 为源模型，path 或编辑器为目标。',
+    {...skeleton,section:z.enum(['pairs','ambiguous','unmatched','excluded','unusedTargets']).default('pairs'),
+      offset:z.int().min(0).default(0),limit:z.int().min(1).max(100).default(50)},
+    (a,signal)=>diagnose('match',a,activePmx,signal),true);
+  tool('pmx_retarget_motion','把源 PMX 的模型 VMD 重定向到另一 PMX。先自动匹配骨架、校正姿势并预演，支持离线对照报告。确认后用 planId、apply 和新 outputPath 导出 VMD。编辑器目标另需 revision。',
+    {...skeleton,...exportPlan,motionPath:file,start:frame.default(0),end:frame.optional().describe('包含末帧，默认到 VMD 的最后一个模型关键帧。最多 1800 帧。'),
+      scale:z.number().positive().max(1000).optional().describe('位移倍率，省略时按腿长或对应骨段估算。'),
+      rotationMode:z.enum(['pose','local']).default('pose').describe('pose 校正静止姿态与父骨层级，local 沿用局部旋转。'),
+      ikMode:z.enum(['bake','transfer']).default('bake').describe('bake 解算源 IK 并关闭目标 IK，transfer 转换已匹配控制骨和开关。'),
+      morphMode:z.enum(['matched','drop']).default('matched').describe('仅迁移唯一匹配且类型相同的表情，或忽略所有表情。'),
+      simplify:z.boolean().default(true).describe('移除能用线性和球面插值复现的冗余骨骼关键帧。'),
+      strict:z.boolean().default(false).describe('无法迁移源动作中使用的轨道时中止。'),
+      reportPath:dest.optional().describe('新建 HTML 对照报告，内含两套骨架与运动坐标。')},(a,signal)=>{
+        checkPlan(a);
+        return diagnose('retarget',a,activePmx,signal);
+      });
   tool('pmx_inspect_motion','检查 PMX 与 VMD 的轨道匹配、动作区间和材质索引。可离线查询材质包围盒、共享顶点数、骨骼、选区权重、表情、IK 与软体。即使动作完全不匹配也能定位原因。',
     {...source,motionPath:file.optional().describe('本地模型动作 .vmd。省略时查询 PMX 本身。'),
       section:z.enum(['summary','materials','bones','morphs','ik','softBodies','weights']).default('summary'),

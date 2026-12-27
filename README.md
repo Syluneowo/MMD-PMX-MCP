@@ -2,7 +2,9 @@
 
 服务名为 `mmd_pmx`，适配 Windows 上的 MikuMikuDance 十周年汉化版 x64 和 PMXEditor 0.2.5.7 x64。Codex 通过标准输入和输出启动服务。它不监听网络端口，也不需要额外的 API 密钥。
 
-**1.7.0** 可先[核对 PMX 与 VMD 的轨道并按指定映射改名](#动作检测与布料)，再按材质对循环查看穿模区间，导出逐帧 CSV。布料支持按骨骼权重选固定点、静止预热和从动作前段开始解算。从 1.5 或 1.6 系列升级时保留 `settings.json` 和 1.2.0 插件，更新源码后重新连接服务。从更早版本升级请先运行 `npm.cmd ci --ignore-scripts`。
+**1.8.0** 支持[自动匹配两套 PMX 骨架并重定向 VMD 动作](docs/retarget.md)。可以先对照两边的骨骼、动作和位移比例，再把动作另存为目标模型的 VMD。已有的逐帧穿模检查、自动修复与布料解算可直接使用这份新动作。
+
+从 1.5 至 1.7 系列升级时保留 `settings.json` 和 1.2.0 插件，更新源码，运行 `node build.mjs --desktop-only` 并重新连接 MCP 服务。从更早版本升级请先运行 `npm.cmd ci --ignore-scripts` 并按安装步骤重建。
 
 ## 安装
 
@@ -34,6 +36,7 @@ node call.mjs bridge_status
 - “自动检查当前模型穿模，按材质对排序，给我一份可旋转的 3D 报告。”
 - “只检查裙子和腿的交叉，排除同一材质内部的交叠。先列出对应的材质索引。”
 - “先核对这份 VMD 的骨骼、表情和 IK 开关。列出失配和重名轨道，暂时不要改名。”
+- “自动把 Pilot 和 Scout 的骨架配对，列出不确定的关节。把 Pilot 的动作转给 Scout，先给我看双侧骨架对照，确认后另存 VMD。”
 - “用这段 VMD 检查第 0 到 120 帧，找出裙子第一次穿腿的帧和最严重的帧，生成可拖动的报告。”
 - “固定腰部，自动修复裙子，最大位移 0.5。先给我看修复前后对比，复查通过再另存为新 PMX。”
 - “让这块布跟随动作，用躯干做碰撞面，给我回放并烘焙出能配套加载的 PMX 和 VMD。”
@@ -61,7 +64,7 @@ node call.mjs bridge_status
 - VMD、VPD 会影响目标时间线。先确认帧号和目标槽位，再载入。仅模型信息弹窗支持按标识确认或取消，其他弹窗需在 MMD 中处理。投递成功且未能确认的结果标为 `sent_unverified`，应跳转到已知帧核对读数。
 - 本地实测使用随 MMD 附带的 AutoLuminous 示例和自动生成的复杂角色。实际效果取决于模型和软件版本。
 
-## 44 个工具
+## 46 个工具
 
 | 工具 | 能做什么 |
 |---|---|
@@ -134,11 +137,13 @@ node call.mjs bridge_status
 | `pmx_simulate_collisions` | 用 Bullet 模拟 PMX 刚体和关节，可加入地面、静态碰撞网格及临时测试刚体，输出接触统计和轨迹 |
 | `pmx_inspect_motion` | 核对动作轨道和区间，分页查询材质、权重、骨骼、表情、IK 和软体 |
 | `pmx_remap_motion` | 预演指定的骨骼、表情和 IK 开关改名，确认后导出新 VMD |
+| `pmx_match_skeleton` | 自动配对两套 PMX 的骨骼，列出依据、歧义和遗漏，估计动作位移比例 |
+| `pmx_retarget_motion` | 校正静止姿态和父骨层级，逐帧迁移动作，可输出离线对照报告和新 VMD |
 | `pmx_detect_motion_clipping` | 逐帧蒙皮，按材质对定位连续穿模区间、峰值帧和交线 |
 | `pmx_repair_clipping` | 调整衣物的静止顶点，按同一动作复查，预演通过后可另存副本 |
 | `pmx_simulate_cloth` | 用 XPBD 解算布料，支持跟随骨骼的固定点、运动碰撞面、接触回放和成对烘焙 |
 
-**选择数据源**  直接传 `path` 可离线分析 PMX 2.0 或 2.1，路径必须是本地绝对路径，不能同时传 `pid` 或 `revision`。这个模式只需安装 Node.js 依赖，运行 `node call.mjs` 时无需编译插件或启动桌面程序。若省略 `path`，服务会从 PMXEditor 获取当前内存快照。多个实例须传 `pid`，可传 `revision` 指定版本。快照写入 `local` 下的临时目录并在计算后清理。结果中的 `source` 标明实际来源。七个工具都保留原模型和编辑器内存，不启动 MMD，也不修改时间线。
+**选择数据源**  直接传 `path` 可离线分析 PMX 2.0 或 2.1，路径必须是本地绝对路径，不能同时传 `pid` 或 `revision`。这个模式只需安装 Node.js 依赖，运行 `node call.mjs` 时无需编译插件或启动桌面程序。若省略 `path`，服务会从 PMXEditor 获取当前内存快照。多个实例须传 `pid`，可传 `revision` 指定版本。快照写入 `local` 下的临时目录并在计算后清理。结果中的 `source` 标明该模型的实际来源。上述工具都保留原模型和编辑器内存，不启动 MMD，也不修改时间线。
 
 **查看报告**  穿模检测、修复和模拟工具可用 `reportPath` 新建本地 `.html` 文件，父目录须已存在。用支持 WebGL 2 的现代桌面浏览器打开报告，拖动旋转、右键平移、滚轮缩放。静态检查可点击材质对单独查看网格和交线。刚体碰撞可点击记录跳到首次接触帧。报告内嵌 [Three.js](https://github.com/mrdoob/three.js)、所选几何数据或刚体轨迹，可断网查看。分享报告前请确认模型的使用许可。
 
@@ -257,6 +262,16 @@ node call.mjs bridge_status
 - 一次接受 1 至 500 项映射。按 `bone`、`morph`、`ik` 分别匹配，`from` 必须存在于 VMD，且不含解码替换字符。`to` 必须在 PMX 对应类型中唯一，并能用 CP932 无损保存。区分大小写，骨骼和表情各限 15 字节，IK 开关限 20 字节。可同时交换名称，禁止重复来源、原名不变、合并或覆盖未改名的轨道。
 - 首次调用只返回预演。核对 `changes` 中的目标索引与关键帧数，样例的 `renamedKeys` 为 6。确认后保留原输入和映射顺序，增加 `"apply": true`、返回的 `planId` 和 `"outputPath": "C:/Models/Aligned.vmd"`。编辑器快照还需把 `source.revision` 传回 `revision`。更换输入文件、编辑器实例或版本，或改变模型、动作字节和映射时，须重新预演。
 - 新 VMD 只改对应记录的定长名称字段，保留文件头、帧号、曲线和其余区块。复查 `Aligned.vmd` 时，`motion.bones.matched` 应为 2，`geometryRange` 为第 0 至 48 帧。
+
+#### 不同骨架之间迁移动作
+
+准备原动作使用的 PMX、VMD 和目标 PMX。先运行 `npm.cmd run test:retarget` 可在 `local/retarget-*/` 生成两套原创人偶、动作和 `Compare.html`，按[完整示例](docs/retarget.md)逐步操作。
+
+1. 对 `pmx_match_skeleton` 传入源模型 `sourcePath` 和目标模型 `path`。检查 `pairs`、`ambiguous` 与 `unmatched`，尤其是基于几何推断的配对。可用 `overrides` 指定索引对，用 `exclude` 排除源骨骼。
+2. 对 `pmx_retarget_motion` 传入同一组模型和配对参数，加上源动作 `motionPath`。可用 `reportPath` 新建 HTML，搜索、选中对应骨骼，在同一帧查看两边的姿势。报告包含骨骼名与运动坐标，请在分享前确认使用许可。
+3. 复核位移倍率、丢弃轨道及警告后，沿用计算参数，去掉已生成的 `reportPath`，加入 `apply: true`、本次 `planId` 和新的 `outputPath`。目标也可取自 PMXEditor 的 `pid` 和 `revision`。导出后用 `pmx_inspect_motion` 回读，再用新 VMD 检查穿模。
+
+源动作使用源 PMX 的本地骨名。仅有 VMD 时无法恢复原骨架。骨骼和表情轨道名受 CP932 的 15 字节限制，重名或无法写入的轨道请核对警告。姿势校正依赖关节方向，特殊扭转骨、IK 限位、骨骼表情和接触点可能需要手调。单次最多 1800 帧、50 万个采样骨骼键，源与目标的骨骼总数乘帧数最多 1200 万。
 
 #### 逐帧检测
 
@@ -438,6 +453,8 @@ npm.cmd test
 `npm.cmd run test:collision` 默认离线生成原创机械角色、穿模报告、碰撞回放和 `results.json`，保存在 `local/collision-*/`。它不会新开桌面窗口。传环境变量 `PMX_PID` 时只复用指定的 Courier 样例编辑器，传 `PMX_RIG_FILE` 时可附加验证 `test/rig.mjs` 生成的五刚体关节链。
 
 `npm.cmd run test:deformation` 默认离线运行，生成[原创衣片样例](#动作检测与布料)。在 `local/deformation-*/` 下可对照改名后的 `Matched.vmd` 与原始 `Swatch.vmd`，查看 `motion`、`repair`、`cloth`、`segment` 四组 HTML 和 CSV，以及 `Swatch-fixed.pmx`、`Swatch-baked.pmx`、`Swatch-baked.vmd` 和 `results.json`。指定 `PMX_PID` 后还会只读测试 Courier 编辑器快照。`PMX_MOTION_CHECK=1` 可让 `node test/codex.mjs` 经本机已配置的 Codex 服务验证轨道检查、改名预演、逐帧检测、修复预演和布料解算。
+
+`PMX_RETARGET_CHECK=1` 可让 `node test/codex.mjs` 经本机已配置的服务验证配对、预演、报告、导出和 VMD 回读。与 `PMX_MOTION_CHECK` 可同时开启。
 
 停用服务可执行 `codex mcp remove mmd_pmx`。若还要卸载编辑器插件，保存并关闭 PMXEditor 后，将 CodexPmxBridge.dll 移出 _plugin 文件夹即可。无需改动 MMD 本体。重新注册可执行下方命令。
 

@@ -121,7 +121,7 @@ function oppositeAxis(u,rotation,link,fixed){
 }
 
 // Evaluate hierarchy order once. Grant sources are dependencies too.
-function orderBones(bones){
+export function orderBones(bones){
   const children=bones.map(()=>[]),pending=bones.map(()=>0),order=[];
   bones.forEach((b,i)=>{
     for(const j of new Set([b.parent,b.grant?.source])){
@@ -136,14 +136,17 @@ function orderBones(bones){
   return order;
 }
 
-function morphOffsets(model,active,states){
+function morphOffsets(model,active,states,checkedVertices){
   const {raw,layout,morphs}=model;
   let budget=5000000;
   function apply(id,w,depth){
     const m=morphs[id];
-    if(!w)return;
-    if(!m||depth>16||(budget-=1+m.length)<0)throw new Error('PMX 表情依赖或偏移数量异常。');
+    if(w===0)return;
+    if(!m||!Number.isFinite(w)||depth>16||(budget-=1+m.length)<0)throw new Error('PMX 表情依赖或偏移数量异常。');
     if(![0,1,2].includes(m.kind))return;
+    // Vertex offsets never affect a bone. On skeleton-only samples, validate
+    // each active vertex morph once without allocating a deformed mesh.
+    if(!active&&m.kind===1&&checkedVertices.has(id))return;
     let p=m.start;
     const f=()=>{const x=raw.readFloatLE(p);p+=4;if(!Number.isFinite(x))throw new Error('表情偏移无效。');return x;};
     for(let j=0;j<m.length;j++){
@@ -151,8 +154,11 @@ function morphOffsets(model,active,states){
         const child=raw.readIntLE(p,layout.morph);p+=layout.morph;apply(child,w*f(),depth+1);
       }else if(m.kind===1){
         const v=raw.readUIntLE(p,layout.vertex);p+=layout.vertex;
-        if(3*v>=active.length)throw new Error('表情顶点索引无效。');
-        for(let k=0;k<3;k++)active[3*v+k]+=w*f();
+        if(3*v>=model.positions.length)throw new Error('表情顶点索引无效。');
+        for(let k=0;k<3;k++){
+          const value=f();
+          if(active)active[3*v+k]+=w*value;
+        }
       }else{
         const b=states[raw.readIntLE(p,layout.bone)];p+=layout.bone;
         if(!b)throw new Error('表情骨骼索引无效。');
@@ -160,6 +166,7 @@ function morphOffsets(model,active,states){
         b.rotation.multiply(Q().slerp(new Quaternion(f(),f(),f(),f()).normalize(),w));
       }
     }
+    if(!active&&m.kind===1)checkedVertices.add(id);
   }
   return (id,w)=>apply(id,w,0);
 }
@@ -234,8 +241,9 @@ export function animator(model,motion,{ik=true}={}){
       }
     }
   }
-  const morphed=new Float32Array(model.positions.length);
-  function pose(frame,base=model.positions){
+  const checkedVertices=new Set();
+  let morphed;
+  function evaluate(frame,active){
     for(const s of states){s.translation.set(0,0,0);s.rotation.identity();}
     for(const [i,keys] of boneTracks.used){
       const [a,b,t]=interval(keys,frame),s=states[i];
@@ -245,12 +253,25 @@ export function animator(model,motion,{ik=true}={}){
       }
       s.rotation.slerpQuaternions(a.rotation,b.rotation,curveAt(b.curve,3,t));
     }
-    morphed.set(base);
-    const apply=morphOffsets(model,morphed,states);
+    const apply=morphOffsets(model,active,states,checkedVertices);
     for(const [id,keys] of morphTracks.used){
       const [a,b,t]=interval(keys,frame);apply(id,a.weight+(b.weight-a.weight)*t);
     }
     update();solveIK(frame);
+  }
+  // The returned states are shared with pose() and updated in place on seek.
+  function updateSkeleton(frame){
+    evaluate(frame);
+    for(const {point,world,offset} of states){
+      if(!Number.isFinite(point.x+point.y+point.z+world.x+world.y+world.z+world.w+offset.x+offset.y+offset.z))
+        throw new Error('骨骼变换结果异常。');
+    }
+    return states;
+  }
+  function pose(frame,base=model.positions){
+    morphed??=new Float32Array(model.positions.length);
+    morphed.set(base);
+    evaluate(frame,morphed);
     return skinPoints(skin,states,morphed);
   }
   // The translation and morph terms cancel when moving a posed vertex by
@@ -283,7 +304,7 @@ export function animator(model,motion,{ik=true}={}){
     if(Math.abs(matrix.determinant())<1e-7)throw new Error('蒙皮矩阵接近奇异，无法还原顶点 '+v);
     return delta.applyMatrix3(matrix.invert()).multiplyScalar(total);
   }
-  return {pose,info,states,toBind};
+  return {pose,updateSkeleton,info,states,toBind};
 }
 
 // SDEF uses two corrected centres plus spherical rotation. QDEF blends
