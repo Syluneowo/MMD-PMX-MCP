@@ -25,12 +25,24 @@ canvas{display:block;position:absolute;inset:0;cursor:grab;touch-action:none}can
 .key i.dot{width:8px;height:8px;border-radius:50%}
 #compare{border-color:var(--mint);color:var(--mint)}
 #compare[aria-pressed=true]{border-color:var(--hot);color:var(--hot);background:#3c2f2a}
-#profile{height:30px;flex:none;margin:0 20px 10px;display:flex;align-items:end;gap:1px}
+#profile{height:30px;flex:none;margin:0 20px 10px;display:flex;align-items:end;gap:1px;cursor:pointer;position:relative}
 #profile i{flex:1;min-width:0;min-height:2px;background:var(--hot);opacity:.65}
 #profile i.current{background:var(--mint);opacity:1;min-height:8px}
+#profile i.unknown{color:var(--muted);background:repeating-linear-gradient(135deg,currentColor 0 2px,transparent 2px 4px)}
+#profile i.unknown.current{color:var(--mint)}
+#profile i.outside{opacity:.12}
+#focus{margin:14px 20px 0}
+#focus label{display:block;font-size:12px;color:var(--muted);margin-bottom:5px}
+#episode{width:100%}
+#focusRow{display:flex;align-items:center;justify-content:space-between;margin-top:7px;gap:8px}
+#jump{font-size:12px;padding:3px 8px;color:var(--mint);white-space:nowrap}
+#episodeInfo{font-size:12px;color:var(--muted)}
+select{font:inherit;font-size:13px;color:var(--ink);background:#1c2733;border:1px solid #405060;border-radius:6px;padding:7px;cursor:pointer;text-overflow:ellipsis}
+select:focus-visible{outline:2px solid var(--mint)}
 .key span{margin-left:12px;color:var(--muted)}
 button{font:inherit;border-radius:6px;background:#202c38;color:var(--ink);border:1px solid #405060;padding:6px 12px;cursor:pointer}
 button:hover,button[aria-pressed=true]{background:#273e42;border-color:var(--mint);color:var(--mint)}
+button:disabled{opacity:.5;cursor:default}
 button:focus-visible,input:focus-visible{outline:2px solid var(--mint);outline-offset:2px}
 aside{border-left:1px solid var(--rule);background:var(--panel);min-height:0;display:flex;flex-direction:column}
 .overview{padding:24px 20px 18px;border-bottom:1px solid var(--rule)}
@@ -43,17 +55,28 @@ h2{font-size:14px;font-weight:600;margin:16px 20px 10px}
 #pairs{padding:0 12px 14px;overflow-y:auto;min-height:0;scrollbar-color:#62717d transparent}
 .pair{width:100%;background:none;justify-content:space-between;border:1px solid transparent;text-align:left;padding:9px 8px;font-size:13px;gap:6px}
 .pair b{color:var(--hot);white-space:nowrap}.pair+button{border-top-color:#263542}
-#note{margin:auto 0 0;color:var(--muted);font-size:12px;line-height:1.7;padding:16px 20px;border-top:1px solid var(--rule);max-height:26%;overflow:auto;flex:none}
+#note{margin:auto 0 0;color:var(--muted);font-size:12px;line-height:1.6;padding:11px 20px;border-top:1px solid var(--rule);max-height:26%;overflow:auto;flex:none}
 .playback{padding:15px 18px;border-top:1px solid var(--rule);gap:9px}.playback button{padding:6px 10px}
 #play{color:#112621;background:var(--mint);border-color:var(--mint);font-weight:600}
 input{accent-color:var(--mint);min-width:40px;flex:1;cursor:pointer}output{min-width:78px;text-align:right}
 #error{position:absolute;z-index:2;top:40%;left:10%;width:80%;text-align:center;color:var(--hot)}
+@media (min-width:801px) and (max-height:770px) and (min-aspect-ratio:4/5){
+ .overview{padding:10px 18px}strong{font-size:26px;margin-bottom:4px}.metric{padding:1px 0}
+ #focus{margin-top:9px}h2{margin-top:8px}#note{max-height:14%}#profile{height:21px}
+}
 @media (max-width:800px),(max-aspect-ratio:4/5){
   main{grid-template-columns:1fr;grid-template-rows:minmax(320px,62%) 1fr}
   aside{border-left:none;border-top:1px solid var(--rule);overflow:auto}
   .overview{display:flex;gap:14px 24px;flex-wrap:wrap;align-items:center;padding:14px 18px}
   strong{font-size:25px;margin:0}.metric{gap:8px}#note{max-height:20%}#pairs{flex:1;min-height:90px}.key span{display:none}
   header{padding:12px}.tools{top:12px;left:12px}.playback{gap:5px;padding:8px}
+  #focus{display:flex;flex-wrap:wrap;align-items:center;gap:5px 12px;margin-top:8px}
+  #focus label{margin:0}#episode{width:auto;max-width:100%;flex:1;min-width:180px}#focusRow{margin:0}
+}
+@media (max-width:560px){
+  .playback{flex-wrap:wrap}.playback button{padding:5px 9px}#time{order:2;flex-basis:100%}
+  #frame{margin-left:auto}#name{display:none}#stage .tools{right:10px}
+  #stage .tools button{font-size:12px;padding:4px 7px}
 }
 </style>
 <header><div class="identity"><span class="mark">PMX</span><h1 id="title">3D 检查报告</h1></div><span id="name"></span></header>
@@ -61,15 +84,25 @@ input{accent-color:var(--mint);min-width:40px;flex:1;cursor:pointer}output{min-w
 <section id="stage">
   <div id="viewport">
     <div id="error">正在读取本地数据。如长时间未显示，请使用支持 WebGL 2 的桌面浏览器打开。</div>
-    <div class="tools"><button id="reset">全景</button><button id="front">正面</button><button id="side">侧面</button><button id="ghost" aria-pressed="false">透视网格</button><button id="overlay" aria-pressed="true">标注</button><button hidden id="compare" aria-pressed="false">修复后 · 切换到修复前</button></div>
+    <div class="tools"><button id="reset">全景</button><button id="front">正面</button><button id="side">侧面</button><button id="ghost" aria-pressed="false">透视网格</button><button id="overlay" aria-pressed="true">标注</button><button id="detail" hidden>定位交线</button><button hidden id="compare" aria-pressed="false">修复后 · 切换到修复前</button></div>
     <div class="key"><i></i><b id="legend"></b><span>拖动旋转 · 右键平移 · 滚轮缩放</span></div>
   </div>
   <div class="playback" hidden>
     <button id="play">播放</button><button id="prev" aria-label="上一帧">‹</button><button id="next" aria-label="下一帧">›</button>
     <input id="time" type="range" min="0" value="0" aria-label="当前帧"><output id="frame"></output>
+    <select id="speed" aria-label="回放速度"><option value=".25">0.25×</option><option value=".5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option></select>
+    <button id="loop" aria-pressed="false" title="循环播放所选区间或整段">循环</button>
   </div>
 </section>
-<aside><div class="overview" id="stats"></div><h2 id="heading"></h2><div hidden id="profile"></div><div id="pairs"></div><p id="note"></p></aside>
+<aside>
+  <div class="overview" id="stats"></div>
+  <div hidden id="focus">
+    <label for="episode" id="eventTitle">按材质对定位穿模区间</label>
+    <select id="episode"></select>
+    <div hidden id="focusRow"><span id="episodeInfo"></span><button id="jump">到峰值</button></div>
+  </div>
+  <h2 id="heading"></h2><div hidden id="profile"></div><div id="pairs" role="group" aria-labelledby="heading"></div><p id="note"></p>
+</aside>
 </main>
 <script type="importmap">@@MODULES@@</script>
 <script id="data" type="application/json">@@PAYLOAD@@</script>
@@ -80,6 +113,7 @@ const data=JSON.parse($('data').textContent),r=data.summary,sim=data.kind==='sim
 const deform=!!data.sequence,cloth=data.kind==='cloth',repair=data.kind==='repair';
 const animated=sim||deform,last=deform?r.frames-1:r.frames,start=deform?r.start:0;
 let sequence=data.sequence;
+let focus=null,lo=0,hi=last,loop=false,speed=1,wholeLoop=false;
 const titles={motion:'VMD 逐帧穿模',repair:'穿模修复对比',cloth:'布料柔体回放',simulation:'刚体碰撞回放',clipping:'网格穿模检查'};
 const fmt=n=>n.toLocaleString('en-US',{maximumFractionDigits:5});
 function element(parent,tag,text,cls){
@@ -100,7 +134,7 @@ document.title='PMX · '+titles[data.kind];
 $('name').textContent=data.name;
 $('legend').textContent=sim||cloth?'当前帧接触点':'三角面交线';
 if(sim||cloth)document.querySelector('.key i').classList.add('dot');
-element($('stats'),'div',sim||cloth?'发生接触的帧数':repair?'交叉帧数 · 修复前后':deform?'相交帧数 / 总帧数':'交叉三角面片对','caption');
+element($('stats'),'div',sim||cloth?'发生接触的帧数':repair?'整段交叉帧数 · 修复前后':deform?'整段相交帧数 / 总帧数':'交叉三角面片对','caption');
 const headline=element($('stats'),'strong',sim||cloth?fmt(r.contactFrames):repair?r.before.affectedFrames+' → '+r.affectedFrames:
   deform?r.affectedFrames+' / '+r.frames:fmt(r.crossing));
 if(repair&&r.fullyCleared)headline.style.color='var(--mint)';
@@ -108,6 +142,7 @@ if(deform){
   for(const s of [data.sequence,data.previous])if(s)s.coords=decode(s.coords,Uint16Array);
   if(cloth){
     metric('布料顶点',r.particles);metric('固定点',r.pinCount);
+    if(r.warmupFrames||r.prerollFrames)metric('预热 / 前段帧数',r.warmupFrames+' / '+r.prerollFrames);
     metric('峰值接触点',r.peakContacts);
     if(r.affectedFrames!==null)metric('残留交叉帧',r.affectedFrames);
     metric('峰值边长变化率 (%)',Math.round(10000*r.peakStrain)/100);
@@ -122,9 +157,11 @@ if(deform){
   }
   $('heading').textContent=cloth?'接触点 / 剩余交叉 · 点击跳帧':repair?'交叉面片对 · 修复前 → 修复后':'交叉面片对 · 点击跳帧';
   const note=cloth?'XPBD · 每帧 '+r.substeps+' 个子步。橙点显示本帧参与接触的顶点，最多 200 个。':
-    repair?'切换修复前后可对照同一帧。橙色柱高表示修复前的交叉数。':'两项并列时加号后为共面重叠数。交线可能来自有意嵌合。';
-  $('note').textContent=['30 fps',note,r.warning,...(r.warnings??[]),...(r.motion?.warnings??[]),
-    r.omittedSegments?'已省略 '+r.omittedSegments+' 段交线。':''].filter(Boolean).join(' ');
+    repair?'切换修复前后可对照同一帧。柱高始终表示修复前的交叉数。':'柱高为交叉数与共面重叠数之和，加号后为共面重叠数。交线可能来自有意嵌合。';
+  $('note').textContent=['30 fps ·',note,r.warning,...(r.warnings??[]),...(r.motion?.warnings??[]),
+    r.omittedSegments||r.before?.omittedSegments?'斜纹柱含计数未知的帧，列表中以“–”表示。':'',
+    repair&&r.before.omittedSegments?'修复前省略 '+r.before.omittedSegments+' 段交线。':'',
+    r.omittedSegments?(repair?'修复后':'')+'省略 '+r.omittedSegments+' 段交线。':''].filter(Boolean).join(' ');
 }else if(sim){
   metric('动态刚体',r.dynamic);metric('有效关节',r.constraints);
   metric('最大穿透深度',r.maxPenetration);metric('峰值冲量',r.peakImpulse);
@@ -191,12 +228,20 @@ if(sim||cloth){
   lines=new T.LineSegments(geo,new T.LineBasicMaterial({color:0xff683b,depthTest:false,transparent:true}));
   lines.frustumCulled=false;lines.renderOrder=5;root.add(lines);
 }
-let frame=0,playing=false,epoch=0,active=null,bar=null;
+let frame=0,playing=false,clockFrame=0,epoch=0,active=null,bar=null;
 const buttons=[],bars=[];
+function pairStats(s,i){
+  const pairs=s.pairCounts?.[i];
+  if(!pairs)return null;
+  const counts=pairs[focus.a+'/'+focus.b];
+  // With a truncated overlay, absence of recorded lines is inconclusive.
+  if(!counts&&s.omittedSegments[i])return null;
+  return counts??[0,0];
+}
 function setFrame(value){
   if(!animated)return;
-  frame=Math.max(0,Math.min(last,value));
-  $('time').value=frame;$('frame').textContent=(start+frame)+' / '+(start+last);
+  frame=Math.max(lo,Math.min(hi,value));
+  $('time').value=start+frame;$('frame').textContent=(start+frame)+' / '+(start+hi);
   if(deform){
     const b=sequence.bounds[frame],coords=sequence.coords;
     for(let i=0,j=frame*points.length;i<points.length;i++,j++){
@@ -206,15 +251,21 @@ function setFrame(value){
     shared.attributes.position.needsUpdate=true;shared.computeVertexNormals();
     const geometry=(cloth?markers:lines).geometry,marks=decode(sequence.segments[frame]);
     geometry.attributes.position.array.set(marks);geometry.attributes.position.needsUpdate=true;
-    geometry.setDrawRange(0,marks.length/3);
-    active?.setAttribute('aria-pressed','false');active=buttons[frame];active.setAttribute('aria-pressed','true');
+    if(focus)geometry.setDrawRange(...(sequence.ranges[frame][focus.a+'/'+focus.b]??[0,0]));
+    else geometry.setDrawRange(0,marks.length/3);
+    $('detail').disabled=!geometry.drawRange.count;
+    if(active){active.tabIndex=-1;active.setAttribute('aria-pressed','false');}
+    active=buttons[frame];active.tabIndex=0;active.setAttribute('aria-pressed','true');
     bar?.classList.remove('current');bar=bars[frame];bar?.classList.add('current');
     const list=$('pairs');
     if(active.offsetTop-list.offsetTop<list.scrollTop||
        active.offsetTop-list.offsetTop+active.offsetHeight>list.scrollTop+list.clientHeight)
       list.scrollTop=active.offsetTop-list.offsetTop-list.clientHeight/2;
     const row=repair&&sequence===data.previous?r.before.rows[frame]:r.rows[frame];
-    $('legend').textContent=cloth?'接触顶点 '+row.contacts:'交叉面片对 '+row.crossing+(row.coplanar?' · 共面 '+row.coplanar:'');
+    const counts=focus?pairStats(sequence,frame):[row.crossing,row.coplanar];
+    $('legend').textContent=cloth?'接触顶点 '+row.contacts:!counts?'未录制该材质对的交线':
+      (focus?'所选材质对 · ':'')+'交叉面片对 '+counts[0]+(counts[1]?' · 共面 '+counts[1]:'');
+    if(sequence.omittedSegments?.[frame])$('legend').textContent+=' · 本帧共省略 '+sequence.omittedSegments[frame]+' 段交线';
     invalidate();return;
   }
   bodyMeshes.forEach((obj,i)=>{
@@ -246,6 +297,9 @@ function fit(){
       bounds.expandByPoint(v.clone().addScalar(radius));bounds.expandByPoint(v.addScalar(-radius));
     }
   }
+  frameBounds();
+}
+function frameBounds(){
   bounds.getCenter(center);center.z*=-1;
   const size=bounds.getSize(new T.Vector3());
   base=Math.max(.01,size.x,size.y,size.z);
@@ -259,9 +313,10 @@ function resize(){
 function invalidate(){if(!pending){pending=true;requestAnimationFrame(render);}}
 function render(now){
   if(playing){
-    const next=Math.floor((now-epoch)*.03);
-    setFrame(next);
-    if(next>=last)pause();
+    const next=clockFrame+Math.floor(Math.max(0,now-epoch)*30*speed/1000+1e-8);
+    const value=loop?lo+(next-lo)%(hi-lo+1):Math.min(next,hi);
+    if(value!==frame)setFrame(value);
+    if(!loop&&next>=hi)pause();
   }
   camera.position.set(Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch),Math.cos(yaw)*Math.cos(pitch)).multiplyScalar(distance).add(center);
   camera.lookAt(center);renderer.render(scene,camera);pending=false;
@@ -276,23 +331,37 @@ function select(item,button){
   if(sim){pause();setFrame(item?.firstFrame??0);}
   else{
     for(const m of meshes)m.visible=!item||[item.a,item.b].includes(m.userData.index);
-    const range=item?data.ranges[item.a+'/'+item.b]:[0,Infinity];
+    const range=item?data.ranges[item.a+'/'+item.b]:[0,lines.geometry.attributes.position.count];
     lines.geometry.setDrawRange(...range);fit();
+    $('detail').disabled=!lines.geometry.drawRange.count;
   }
   invalidate();
 }
 const rows=deform?r.rows:sim?r.contacts:r.pairs;
 const values=deform?rows.map((row,i)=>cloth?row.contacts:repair?r.before.rows[i].crossing:row.crossing+row.coplanar):[];
 const peak=Math.max(0,...values);
-if(deform&&rows.length<=180)$('profile').hidden=false;
+const binSize=Math.max(1,Math.ceil(rows.length/160));
+if(deform){
+  // Keep the focused frame in view while navigating the list by keyboard.
+  $('pairs').addEventListener('focusin',()=>{if(playing)pause();});
+  $('profile').hidden=false;
+  $('profile').title='点击跳到对应帧';
+  $('profile').onclick=e=>{
+    const rect=$('profile').getBoundingClientRect();
+    pause();setFrame(Math.floor((e.clientX-rect.left)/rect.width*rows.length));
+  };
+}
 if(!rows.length)element($('pairs'),'div',sim?'未记录到接触':'未发现相交面片','caption');
 for(const [i,row] of rows.entries()){
   const button=element($('pairs'),'button','','pair');
   if(deform){
-    buttons.push(button);
-    if(!$('profile').hidden){
+    button.tabIndex=-1;buttons.push(button);
+    if(i%binSize===0){
       const mark=element($('profile'),'i','');
-      mark.style.height=100*values[i]/(peak||1)+'%';bars.push(mark);
+      const block=values.slice(i,i+binSize);
+      mark.style.height=100*Math.max(...block)/(peak||1)+'%';
+      mark.style.flexGrow=block.length;
+      for(let j=0;j<block.length;j++)bars.push(mark);
     }
     element(button,'span','F '+row.frame);
     const example=repair?r.before.rows[i]:row;
@@ -311,9 +380,117 @@ for(const [i,row] of rows.entries()){
   element(button,'b',sim?'F '+row.firstFrame:fmt(row.crossing)+(row.coplanar?' + '+fmt(row.coplanar):''));
   button.onclick=()=>active===button&&!sim?select(null,null):select(row,button);
 }
-$('reset').onclick=()=>{yaw=.37;pitch=.13;select(null,null);fit();};
+const overviewHeading=$('heading').textContent;
+function updateProfile(){
+  const shown=focus?rows.map((_,i)=>{
+    if(i<lo||i>hi)return 0;
+    const c=pairStats(repair?data.previous:data.sequence,i);
+    return c?c[0]+c[1]:null;
+  }):values;
+  const max=Math.max(1,...shown);
+  for(let i=0;i<bars.length;i+=binSize){
+    const mark=bars[i],block=shown.slice(i,i+binSize),unknown=block.includes(null);
+    mark.classList.toggle('outside',i>hi||i+binSize<=lo);
+    mark.classList.toggle('unknown',unknown);
+    mark.style.height=unknown?'100%':100*Math.max(...block)/max+'%';
+    if(unknown)mark.title='有帧未录制该材质对的交线，柱高未知';
+    else mark.removeAttribute('title');
+  }
+}
+function range(){
+  $('time').min=start+lo;$('time').max=start+hi;
+  $('play').disabled=$('loop').disabled=lo===hi;
+}
+function showRepair(before){
+  sequence=before?data.previous:data.sequence;
+  $('compare').setAttribute('aria-pressed',String(before));
+  $('compare').textContent=before?'修复前 · 切换到修复后':'修复后 · 切换到修复前';
+}
+function focusEvent(){
+  pause();
+  const opt=$('episode').selectedOptions[0];
+  focus=opt?.eventData??null;
+  if(repair)showRepair(!!opt?.beforeRepair);
+  lo=focus?focus.start-start:0;hi=focus?focus.end-start:last;
+  range();
+  for(const m of meshes)m.visible=!focus||[focus.a,focus.b].includes(m.userData.index);
+  $('focusRow').hidden=!focus;
+  $('heading').textContent=focus?(repair?'所选材质对 · 修复前 → 修复后':'所选材质对 · 交叉面片对数'):overviewHeading;
+  loop=focus?true:wholeLoop;
+  $('loop').setAttribute('aria-pressed',String(loop));
+  if(focus){
+    const source=repair?(opt.beforeRepair?'修复前 · ':'修复后 · '):'';
+    $('episodeInfo').textContent=source+focus.frames+' 帧 · 累计交叉 '+fmt(focus.total)+(focus.coplanar?' · 共面 '+focus.coplanar:'');
+    $('jump').textContent='峰值 F '+focus.peakFrame;
+  }
+  for(const [i,b] of buttons.entries()){
+    b.hidden=i<lo||i>hi;
+    const count=b.querySelector('b');
+    count.textContent=count.dataset.overview;
+    count.style.color=count.dataset.color;
+    b.title=b.dataset.example;
+    if(!focus||b.hidden)continue;
+    const now=pairStats(data.sequence,i),old=repair&&pairStats(data.previous,i);
+    const label=c=>c?fmt(c[0])+(c[1]?' + '+fmt(c[1]):''):'–';
+    count.textContent=repair?label(old)+' → '+label(now):label(now);
+    count.style.color=repair&&now&&!now[0]?'var(--mint)':'';
+    b.title=opt.textContent;
+  }
+  updateProfile();
+  setFrame(focus?focus.peakFrame-start:frame);fit();
+}
+if(deform&&!cloth){
+  const select=$('episode');
+  const groups=repair?[[r.before,'修复前'],[r,'修复后']]:[[r,'穿模']];
+  const total=groups.reduce((sum,[s])=>sum+s.eventCount,0);
+  if(total){
+    $('focus').hidden=false;
+    element(select,'option','全部材质 · 完整时间轴').value='';
+    let shown=0;
+    for(const [group,label] of groups){
+      if(!group.events.length)continue;
+      const list=element(select,'optgroup','');
+      list.label=label+' · 按峰值排序';
+      for(const e of group.events){
+        const option=element(list,'option',(repair?label+' · ':'')+'F '+e.start+'–'+e.end+'  ·  #'+e.a+' '+e.nameA+' × #'+e.b+' '+e.nameB);
+        option.eventData=e;option.beforeRepair=group===r.before;option.value=String(++shown);
+      }
+    }
+    $('eventTitle').textContent='穿模区间 · '+shown+' / '+total+' 段';
+    for(const b of buttons){
+      b.dataset.example=b.title;
+      const count=b.querySelector('b');
+      count.dataset.overview=count.textContent;count.dataset.color=count.style.color;
+    }
+    select.onchange=focusEvent;
+    $('jump').onclick=()=>{pause();setFrame(focus.peakFrame-start);};
+  }
+}
+$('reset').onclick=()=>{
+  yaw=.37;pitch=.13;
+  if(focus){$('episode').value='';focusEvent();}
+  select(null,null);fit();
+};
 $('front').onclick=()=>{yaw=0;pitch=0;fit();};
 $('side').onclick=()=>{yaw=Math.PI/2;pitch=0;fit();};
+if(!sim){
+  $('detail').hidden=false;
+  $('detail').textContent=cloth?'定位接触':'定位交线';
+  if(!deform)$('detail').disabled=!lines.geometry.attributes.position.count;
+  $('detail').onclick=()=>{
+    pause();
+    const geom=(markers||lines).geometry,attr=geom.attributes.position,range=geom.drawRange;
+    const v=new T.Vector3();
+    bounds.makeEmpty();
+    for(let i=range.start;i<Math.min(attr.count,range.start+range.count);i++)
+      bounds.expandByPoint(v.fromBufferAttribute(attr,i));
+    if(!bounds.isEmpty()){
+      if(!(markers||lines).visible)$('overlay').click();
+      bounds.expandByScalar(Math.max(.001,bounds.getSize(v).length()*.12,shared.boundingSphere.radius*.015));
+      frameBounds();
+    }
+  };
+}
 $('overlay').onclick=()=>{
   const overlay=markers||lines;
   overlay.visible=!overlay.visible;
@@ -329,25 +506,49 @@ $('ghost').onclick=()=>{
 if(repair){
   $('compare').hidden=false;
   $('compare').onclick=()=>{
-    const before=sequence===data.sequence;
-    sequence=before?data.previous:data.sequence;
-    $('compare').setAttribute('aria-pressed',String(before));
-    $('compare').textContent=before?'修复前 · 切换到修复后':'修复后 · 切换到修复前';
+    showRepair(sequence===data.sequence);
     setFrame(frame);
   };
 }
 if(animated){
   document.querySelector('.playback').hidden=false;
-  $('time').max=last;
-  $('time').oninput=()=>{pause();setFrame(+$('time').value);};
+  range();
+  $('time').oninput=()=>{pause();setFrame(+$('time').value-start);};
+  const restartClock=()=>{clockFrame=frame;epoch=performance.now();};
+  $('speed').onchange=()=>{speed=Number($('speed').value);if(playing)restartClock();};
+  $('loop').onclick=()=>{
+    loop=!loop;$('loop').setAttribute('aria-pressed',String(loop));
+    if(!focus)wholeLoop=loop;
+    if(playing)restartClock();
+  };
   $('play').onclick=()=>{
     if(playing){pause();return;}
-    if(frame===last)setFrame(0);
-    playing=true;epoch=performance.now()-frame*1000/30;$('play').textContent='暂停';invalidate();
+    if(frame===hi)setFrame(lo);
+    playing=true;restartClock();$('play').textContent='暂停';invalidate();
   };
   $('prev').onclick=()=>{pause();setFrame(frame-1);};
   $('next').onclick=()=>{pause();setFrame(frame+1);};
-  setFrame(deform?values.indexOf(peak):0);
+  window.addEventListener('keydown',e=>{
+    if(e.defaultPrevented||e.isComposing||e.ctrlKey||e.altKey||e.metaKey||e.shiftKey)return;
+    if(e.target.matches('input,select,#note')||e.target.isContentEditable)return;
+    if(e.code==='Space'&&(e.repeat||e.target.matches('button')))return;
+    if(deform&&e.target.matches('#pairs button')){
+      const target={ArrowLeft:frame-1,ArrowUp:frame-1,ArrowRight:frame+1,ArrowDown:frame+1,Home:lo,End:hi}[e.code];
+      if(target===undefined)return;
+      e.preventDefault();pause();setFrame(target);active.focus({preventScroll:true});return;
+    }
+    const id={ArrowLeft:'prev',ArrowRight:'next',Space:'play'}[e.code];
+    if(id){e.preventDefault();$(id).click();}
+  });
+  setFrame(data.kind==='motion'?(r.worstFrame??start)-start:deform?values.indexOf(peak):0);
+  // Deep links refer to the 1-based order in this report or an absolute VMD frame.
+  const query=new URLSearchParams(location.hash.slice(1));
+  const eventIndex=Number(query.get('event'));
+  if(Number.isInteger(eventIndex)&&eventIndex>0&&eventIndex<$('episode').options.length){
+    $('episode').selectedIndex=eventIndex;focusEvent();
+  }
+  const requested=query.get('frame');
+  if(requested&&/^\d+$/.test(requested))setFrame(Number(requested)-start);
 }
 const canvas=renderer.domElement;
 canvas.oncontextmenu=e=>e.preventDefault();

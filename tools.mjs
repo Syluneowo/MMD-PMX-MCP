@@ -29,7 +29,7 @@ function tool(name,description,fields,run,readOnly=false) {
   tools.set(name,{spec:{name,description,inputSchema,annotations:{
     readOnlyHint:readOnly,destructiveHint:!readOnly && !['pmx_open','mmd_open','pmx_select','mmd_seek','mmd_view','vmd_create',
       'pmx_export_copy','pmx_export_bundle','pmx_detect_clipping','pmx_simulate_collisions',
-      'pmx_detect_motion_clipping','pmx_repair_clipping','pmx_simulate_cloth'].includes(name),
+      'pmx_detect_motion_clipping','pmx_repair_clipping','pmx_simulate_cloth','pmx_remap_motion'].includes(name),
     openWorldHint:false
   }},schema,run});
 }
@@ -173,8 +173,8 @@ registerVideo({tool,pid,dest,file,validatePath,getState});
 registerEffects({tool,pid,revision});
 registerRay({tool,pid,revision,dest,activePmx,validatePath,invoke});
 
-export async function invoke(name,args) {
+export async function invoke(name,args,signal) {
   const entry=tools.get(name);
   if(!entry)throw new Error('Unknown tool');
-  return entry.run(entry.schema.parse(args));
+  return entry.run(entry.schema.parse(args),signal);
 }

@@ -15,14 +15,16 @@ server.setRequestHandler(CallToolRequestSchema,({params},extra)=>{
   const task=tail.then(async ()=>{
     try {
       if(extra.signal.aborted)throw new Error('Cancelled');
-      const result=await invoke(params.name,params.arguments??{});
+      const result=await invoke(params.name,params.arguments??{},extra.signal);
       if(params.name==='pmx_preview')return {content:[{type:'image',mimeType:result.mime,data:result.image}]};
       return {content:[{type:'text',text:JSON.stringify(result)}]};
     } catch(e) {
-      return {isError:true,content:[{type:'text',text:String(e.message).slice(0,1700)}]};
+      return {isError:true,content:[{type:'text',text:String(e?.message??e).slice(0,1700)}]};
     }
   });
   tail=task.catch(()=>{});
   return task;
 });
+// The stdio client closes stdin on shutdown. Let the SDK abort active requests.
+process.stdin.once('end',()=>server.close());
 await server.connect(new StdioServerTransport());

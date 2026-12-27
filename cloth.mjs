@@ -3,10 +3,29 @@ import {frameRange,recording} from './deformation.mjs';
 import {verticesFor,fixedVertices,surface} from './surfaces.mjs';
 import {detectClipping} from './clipping.mjs';
 import {bakeCloth} from './cloth-bake.mjs';
+import {pinThreshold,vertexWeights} from './pin-weight.mjs';
 
 const round=n=>Number(n.toFixed(6));
 const edgeKey=(a,b)=>a<b?a*100000+b:b*100000+a;
 const vec=()=>new Vector3();
+
+function bonePins(model,ids,bones,threshold=.9){
+  if(!Array.isArray(bones)||!bones.length)throw new Error('pinBones 需要至少一个 PMX 骨骼索引。');
+  for(const id of bones)if(!Number.isInteger(id)||!model.bones[id])
+    throw new Error('pinBones 中的 PMX 骨骼索引不存在 '+id);
+  const selected=new Set(bones),sums=new Map();
+  const qualifies=pinThreshold(threshold),pins=[];
+  for(const id of ids){
+    let weight;
+    for(const [index,entry] of vertexWeights(model,id,sums)){
+      if(!selected.has(index))continue;
+      weight=weight?{sum:weight.sum+entry.sum,slots:weight.slots+entry.slots}:entry;
+    }
+    if(weight&&qualifies(weight))pins.push(id);
+  }
+  if(!pins.length)throw new Error('布料内没有达到 pinWeight 的顶点，请检查 pinBones 或降低权重阈值。');
+  return pins;
+}
 
 // An XPBD spring on each triangle edge resists stretch and shear. Connect
 // opposite corners of adjacent triangles with a softer bending constraint.
@@ -89,11 +108,20 @@ export function simulateCloth(model,animation,motion,options){
   const ids=verticesFor(model,materials),count=ids.length;
   if(count>60000)throw new Error('布料最多支持 60000 个顶点，请缩小范围。');
   const range=frameRange(options,animation,Math.min(999999,options.start+90));
+  const {simulationStart=range.start,warmupFrames=0}=options;
+  if(!Number.isInteger(simulationStart)||simulationStart<0||simulationStart>range.start)
+    throw new Error('simulationStart 必须是 0 到 start 之间的整数帧。');
+  if(!Number.isInteger(warmupFrames)||warmupFrames<0||warmupFrames>300)
+    throw new Error('warmupFrames 必须是 0 到 300 之间的整数帧。');
+  const prerollFrames=range.start-simulationStart;
+  if(warmupFrames+prerollFrames+range.frames>1800)
+    throw new Error('静止预热、动作前段和输出区间合计最多 1800 帧，请减少预热、推迟 simulationStart 或缩短输出区间。');
   if(options.bakePath&&count*range.frames>2_000_000)throw new Error('烘焙超过 200 万个顶点帧，请缩小范围。');
   const warnings=[];
-  const pins=[...(options.pins??soft?.pins??[]),...(soft?.anchors.map(a=>a.vertex)??[])];
+  const weighted=options.pinBones===undefined?[]:bonePins(model,ids,options.pinBones,options.pinWeight);
+  const pins=[...(options.pins??soft?.pins??[]),...(soft?.anchors.map(a=>a.vertex)??[]),...weighted];
   if(soft?.anchors.length)warnings.push('软体锚点按蒙皮顶点固定，不参与刚体双向耦合。');
-  if(!soft&&!options.pins){
+  if(!soft&&!options.pins&&!weighted.length){
     let top=-Infinity,bottom=Infinity;
     for(const v of ids){
       top=Math.max(top,model.positions[3*v+1]);bottom=Math.min(bottom,model.positions[3*v+1]);
@@ -123,15 +151,17 @@ export function simulateCloth(model,animation,motion,options){
   const replay=recording(model,visible,range.frames,options.reportPath);
   const baked=[],rows=[],cache=new Map(),contacts=new Set();
   const resultPositions=new Float32Array(model.positions.length);
-  let pose=animation?animation.pose(range.start):model.positions;
+  let pose=animation?animation.pose(simulationStart):model.positions;
   for(let i=0;i<count;i++)points[i].fromArray(pose,3*ids[i]);
-  let contactFrames=0,peakStrain=0,peakTravel=0,firstContact=null,peakContacts=0,affectedFrames=0;
-  for(let frame=range.start;frame<=range.end;frame++){
+  function checkPositions(){
+    for(const p of points)if(!Number.isFinite(p.x+p.y+p.z)||p.lengthSq()>1e16)
+      throw new Error('解算发散，请增加子步或降低外力。');
+  }
+  function advance(frame){
     contacts.clear();
     let selfContacts=0;
-    // Frame zero is the actual initial pose, not a hidden warm-up step.
-    if(frame>range.start)for(let sub=1;sub<=substeps;sub++){
-      if(animation){
+    for(let sub=1;sub<=substeps;sub++){
+      if(animation&&frame>simulationStart){
         pose=animation.pose(frame-1+sub/substeps);
         collider?.update(pose);
       }
@@ -167,13 +197,25 @@ export function simulateCloth(model,animation,motion,options){
         }
       }
     }
+    checkPositions();
+    return selfContacts;
+  }
+  // Hold the initial VMD pose for warm-up, including its pins and colliders.
+  // Continue with the same positions and velocities through the motion prefix.
+  checkPositions();
+  if(warmupFrames&&animation)collider?.update(pose);
+  for(let i=0;i<warmupFrames;i++)advance(simulationStart);
+  contacts.clear();
+  let contactFrames=0,peakStrain=0,peakTravel=0,firstContact=null,peakContacts=0,affectedFrames=0;
+  for(let frame=simulationStart;frame<=range.end;frame++){
+    const selfContacts=frame===simulationStart?0:advance(frame);
+    if(frame<range.start)continue;
     let strain=0,travel=0;
     for(const e of edges)strain=Math.max(strain,Math.abs(points[e.a].distanceTo(points[e.b])/e.rest-1));
     resultPositions.set(pose);
     const offsets=options.bakePath?new Float32Array(count*3):null;
     for(let i=0;i<count;i++){
       const p=points[i],id=ids[i];
-      if(!Number.isFinite(p.x+p.y+p.z)||p.lengthSq()>1e16)throw new Error('解算发散，请增加子步或降低外力。');
       p.toArray(resultPositions,3*id);
       delta.subVectors(p,base.fromArray(pose,3*id));
       const distance=delta.length();
@@ -208,7 +250,8 @@ export function simulateCloth(model,animation,motion,options){
     warnings.push('副本保留 UTF-8 编码。若 MMD 无法读取，请先用 PMXEditor 另存为 UTF-16LE。');
   const bake=options.bakePath?bakeCloth(model,motion,ids,baked,range.start):{};
   return {...bake,visible,sequence:replay.sequence,result:{...range,materials,against,softBody,softName:soft?.name,
-    particles:count,pinCount,pinExamples:ids.filter((_,i)=>!inv[i]).slice(0,options.limit),
+    simulationStart,warmupFrames,prerollFrames,
+    particles:count,pinCount,bonePinCount:weighted.length,pinExamples:ids.filter((_,i)=>!inv[i]).slice(0,options.limit),
     stretchConstraints:edges.length,bendConstraints:bends.length,substeps,iterations,mass,thickness,damping,
     stretchCompliance:stretch,bendCompliance:bend,firstContact,contactFrames,peakContacts,
     peakStrain:round(peakStrain),peakTravel:round(peakTravel),affectedFrames:collider?affectedFrames:null,

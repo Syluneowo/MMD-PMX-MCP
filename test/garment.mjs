@@ -2,6 +2,18 @@
 // poses are clear. Only interpolated frames around the middle intersect.
 import {makeVmd} from '../vmd.mjs';
 
+// A second rig uses different names for the same two channels. Keep all
+// key data unchanged so byte equivalence is checkable after remapping.
+export function alternateNames(vmd){
+  const renamed=Buffer.from(vmd);
+  const mappings=[{type:'bone',from:'Base',to:'Form'},{type:'bone',from:'Pole',to:'Rail'}];
+  for(let i=0;i<vmd.readUInt32LE(50);i++){
+    const at=54+i*111,name=vmd.toString('ascii',at,at+4);
+    renamed.write(mappings.find(m=>m.to===name).from,at,4,'ascii');
+  }
+  return {renamed,mappings};
+}
+
 export function garment(soft=false){
   const verts=[],panel=[],trim=[],body=[],pins=[];
   const w=20,h=28,segments=40,rings=28;

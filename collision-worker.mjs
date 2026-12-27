@@ -12,8 +12,13 @@ async function read(path,limit,format){
   }finally{await f.close();}
 }
 async function deformModel(model,kind,options){
-  const {parseMotion,animator}=await import('./motion.mjs');
-  const motion=options.motionPath?parseMotion(await read(options.motionPath,64*1048576,'VMD')):null;
+  const {parseMotion,animator,maxMotionBytes}=await import('./motion.mjs');
+  const motion=options.motionPath?parseMotion(await read(options.motionPath,maxMotionBytes,'VMD'),{
+    allowSwitchesOnly:kind==='inspection'||kind==='remap'
+  }):null;
+  // Inspection must work even if playback would reject every track.
+  if(kind==='inspection')return (await import('./motion-inspection.mjs')).inspectMotion(model,motion,options);
+  if(kind==='remap')return (await import('./remap-motion.mjs')).remapMotion(model,motion,options);
   const animation=motion?animator(model,motion,options):null;
   if(kind==='cloth')return (await import('./cloth.mjs')).simulateCloth(model,animation,motion,options);
   const {scanMotion,repairClipping}=await import('./deformation.mjs');
@@ -32,8 +37,8 @@ async function deformModel(model,kind,options){
 }
 try{
   const {path,kind,options}=workerData;
-  const deform=['motion','repair','cloth'].includes(kind);
-  const model=parsePmx(await read(path,maxModelBytes,'PMX'),{deform});
+  const deform=['inspection','remap','motion','repair','cloth'].includes(kind);
+  const model=parsePmx(await read(path,maxModelBytes,'PMX'),{deform,inspectNames:kind==='inspection'});
   const data=deform?await deformModel(model,kind,options):
     kind==='clipping'?(await import('./clipping.mjs')).detectClipping(model,options):
     await (await import('./simulation.mjs')).simulate(model,options);

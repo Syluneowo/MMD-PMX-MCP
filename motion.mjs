@@ -1,6 +1,8 @@
 import iconv from 'iconv-lite';
 import {Quaternion,Vector3,Euler,Matrix3} from 'three';
 
+export const maxMotionBytes=64*1048576;
+
 const V=(a=[0,0,0])=>new Vector3(...a);
 const Q=()=>new Quaternion();
 function fail(message){throw new Error('VMD '+message);}
@@ -10,10 +12,13 @@ function add(map,name,key){
   map.get(name).push(key);
 }
 
-export function parseMotion(data){
+export function parseMotion(data,{allowSwitchesOnly=false}={}){
   if(data.length<58||fixed(data,0,30)!=='Vocaloid Motion Data 0002')fail('需要 0002 格式的模型动作。');
   const name=fixed(data,30,20),bones=new Map(),morphs=new Map(),switches=new Map();
-  let p=50,last=0;
+  let p=50,first=Infinity,last=0,namedSwitch=false;
+  function recordFrame(frame){
+    first=Math.min(first,frame);last=Math.max(last,frame);
+  }
   function take(n){
     if(n<0||p+n>data.length)fail('区块截断。');
     const at=p;p+=n;return at;
@@ -34,12 +39,12 @@ export function parseMotion(data){
     if(rotation.lengthSq()<1e-12)fail('旋转四元数无效。');
     const at=take(64);
     add(bones,label,{frame,position,rotation:rotation.normalize(),curve:data.subarray(at,at+16)});
-    last=Math.max(last,frame);
+    recordFrame(frame);
   }
   const morphStart=p,morphCount=count();
   for(let n=morphCount;n>0;n--){
     const label=fixed(data,take(15),15),frame=uint();
-    add(morphs,label,{frame,weight:value()});last=Math.max(last,frame);
+    add(morphs,label,{frame,weight:value()});recordFrame(frame);
   }
   const morphEnd=p;
   for(const size of [61,28,9])if(p<data.length)take(size*count());
@@ -47,16 +52,18 @@ export function parseMotion(data){
     const frame=uint();take(1);
     for(let m=count(16384);m>0;m--){
       const label=fixed(data,take(20),20);
+      if(!namedSwitch&&label.trim())namedSwitch=true;
       add(switches,label,{frame,enabled:!!data[take(1)]});
     }
-    last=Math.max(last,frame);
+    recordFrame(frame);
   }
-  if(!bones.size&&!morphs.size)fail('没有骨骼或表情轨道，请使用模型动作。');
+  if(!bones.size&&!morphs.size&&!(allowSwitchesOnly===true&&namedSwitch))
+    fail('没有骨骼或表情轨道，请使用模型动作。');
   for(const map of [bones,morphs,switches])for(const keys of map.values()){
     keys.sort((a,b)=>a.frame-b.frame);
     for(let i=1;i<keys.length;i++)if(keys[i].frame===keys[i-1].frame)fail('同一轨道存在重复帧。');
   }
-  return {name,bones,morphs,switches,last,raw:data,morphStart,morphEnd,morphCount};
+  return {name,bones,morphs,switches,first,last,raw:data,morphStart,morphEnd,morphCount};
 }
 
 // VMD stores each interval's four independent cubic curves on its destination key.

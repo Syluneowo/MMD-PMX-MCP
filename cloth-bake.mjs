@@ -1,7 +1,7 @@
 import iconv from 'iconv-lite';
 import {makeVmd} from './vmd.mjs';
 import {parsePmx} from './pmx-reader.mjs';
-import {parseMotion} from './motion.mjs';
+import {parseMotion,maxMotionBytes} from './motion.mjs';
 
 function int(x){
   const out=Buffer.alloc(4);out.writeInt32LE(x);return out;
@@ -49,6 +49,8 @@ export function bakeCloth(model,motion,ids,frames,start){
     // Preserve the source VMD header, bone curves, existing morph records,
     // camera, lights, shadows and IK switches exactly as supplied.
     const {raw,morphStart,morphEnd,morphCount}=motion;
+    if(raw.length+23*keys.length>maxMotionBytes)
+      throw new Error('烘焙后的 VMD 将超过 64 MiB，无法复查，请缩短动作或烘焙区间。');
     vmd=Buffer.concat([raw.subarray(0,morphStart),int(morphCount+keys.length),raw.subarray(morphStart+4,morphEnd),
       vmd.subarray(58,58+23*keys.length),raw.subarray(morphEnd)]);
   }

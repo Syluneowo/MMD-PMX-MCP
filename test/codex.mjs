@@ -2,12 +2,12 @@
 // No inference request is sent. The temporary thread holds a tool connection.
 import {spawn} from 'node:child_process';
 import {createInterface} from 'node:readline';
-import {writeFile,mkdir,mkdtemp} from 'node:fs/promises';
+import {readFile,writeFile,mkdir,mkdtemp} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
 import {join} from 'node:path';
 import assert from 'node:assert/strict';
 import {tools} from '../tools.mjs';
-import {garment} from './garment.mjs';
+import {garment,alternateNames} from './garment.mjs';
 const root=fileURLToPath(new URL('../',import.meta.url));
 const proc=spawn('codex.exe',['app-server','--listen','stdio://'],{cwd:root,stdio:['pipe','pipe','ignore'],windowsHide:true});
 const outstanding=new Map();
@@ -61,12 +61,26 @@ try{
     const dir=await mkdtemp(join(root,'local','codex-motion-'));
     const input={path:join(dir,'Swatch.pmx'),motionPath:join(dir,'Swatch.vmd'),materials:[1,2],against:[0],limit:1};
     await writeFile(input.path,pmx);await writeFile(input.motionPath,vmd);
-    const scan=await call('pmx_detect_motion_clipping',input);
+    const {renamed,mappings}=alternateNames(vmd);
+    const alt=join(dir,'Alternate.vmd');await writeFile(alt,renamed);
+    const check=await call('pmx_inspect_motion',{path:input.path,motionPath:alt,section:'bones',unmatchedOnly:true});
+    const rules={path:input.path,motionPath:alt,mappings};
+    const plan=await call('pmx_remap_motion',rules);
+    assert.equal(check.total,2);assert.equal(plan.renamedKeys,6);assert(!plan.applied);
+    const aligned=await call('pmx_remap_motion',{...rules,apply:true,planId:plan.planId,outputPath:join(dir,'Matched.vmd')});
+    assert(aligned.applied);
+    assert.deepEqual(await readFile(aligned.outputPath),vmd);
+    assert.deepEqual(await readFile(alt),renamed);
+    input.motionPath=aligned.outputPath;
+    const scan=await call('pmx_detect_motion_clipping',{...input,includeRows:false,csvPath:join(dir,'Motion.csv')});
+    assert.equal(scan.eventCount,2);assert.equal(scan.events.length,1);assert(!scan.rows);
+    assert.equal((await readFile(scan.csvPath,'utf8')).trim().split('\n').length,scan.frames+1);
     const repair=await call('pmx_repair_clipping',{...input,maxDisplacement:.8,margin:.05});
     const cloth=await call('pmx_simulate_cloth',{...input,substeps:8,iterations:12,stretchCompliance:0,wind:[6,0,-2]});
     assert.equal(scan.affectedFrames,35);assert.equal(repair.before.total,scan.total);
     assert(repair.fullyCleared&&!repair.applied);assert(cloth.contactFrames>0&&!cloth.affectedFrames);
-    report.motion={frames:scan.frames,crossings:scan.total,remaining:repair.total,contactFrames:cloth.contactFrames};
+    report.motion={unmatched:check.total,remapKeys:plan.renamedKeys,frames:scan.frames,events:scan.eventCount,
+      crossings:scan.total,remaining:repair.total,contactFrames:cloth.contactFrames};
   }
   if(mmd.length===1){
     const data=await call('mmd_state',{pid:mmd[0].pid});

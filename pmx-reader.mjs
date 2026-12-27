@@ -2,7 +2,7 @@
 // stay in the PMX coordinate system. Texture paths are never opened.
 export const maxModelBytes=256*1024*1024;
 
-export function parsePmx(data,{deform=false}={}){
+export function parsePmx(data,{deform=false,inspectNames=false}={}){
   let pos=0;
   function check(ok,what){
     if(!ok)throw new Error('PMX '+what+'（偏移 '+pos+'）。');
@@ -35,11 +35,15 @@ export function parsePmx(data,{deform=false}={}){
   const sizes=[u8(),u8(),u8(),u8(),u8(),u8()];
   check(uv<=4 && sizes.every(x=>[1,2,4].includes(x)),'索引宽度或追加 UV 数量无效');
   const [vertex,texture,material,bone,morph,body]=sizes;
-  function text(keep=false){
+  function text(keep=false,full=false){
     const n=count(16*1024*1024,'文本字节');
     check(encoding==='utf8'||n%2===0,'UTF-16 文本长度异常');
     const start=take(n);
-    if(keep)return data.toString(encoding,start,start+Math.min(n,512)).slice(0,120);
+    if(!keep)return;
+    // Inspection filters and groups by the entire PMX label. Keep short
+    // display strings for playback, reports and all other reader clients.
+    if(full)return data.toString(encoding,start,start+n);
+    return data.toString(encoding,start,start+Math.min(n,512)).slice(0,120);
   }
   const name=text(true);text();text();text();
   const vertexCount=count(2_000_000,'顶点');
@@ -85,7 +89,7 @@ export function parsePmx(data,{deform=false}={}){
   const materials=[];
   let first=0;
   for(let n=count(4096,'材质');n>0;n--){
-    const label=text(true);text();
+    const label=text(true,inspectNames);text();
     const color=vec(),alpha=number();
     take(28);
     const flags=u8();
@@ -101,7 +105,7 @@ export function parsePmx(data,{deform=false}={}){
   const bones=[],morphs=[],softMeshes=[];
   const boneCount=count(deform?32768:200_000,'骨骼');
   for(let n=boneCount;n>0;n--){
-    const label=text(deform);text();
+    const label=text(deform,inspectNames);text();
     const position=vec(),parent=index(bone),layer=index(4);
     const bits=u16();
     const item={name:label,position,parent,layer,bits};
@@ -124,7 +128,7 @@ export function parsePmx(data,{deform=false}={}){
   const offsetBytes=[morph+4,vertex+12,bone+28,vertex+16,vertex+16,vertex+16,vertex+16,vertex+16,material+113,morph+4,body+25];
   const morphStart=pos;
   for(let n=count(100_000,'表情');n>0;n--){
-    const label=text(deform);text();take(1);
+    const label=text(deform,inspectNames);text();take(1);
     const kind=u8();check(kind<=(version===2?8:10),'未知表情类型');
     const length=count(12_000_000,'表情偏移');
     const start=take(length*offsetBytes[kind]);
@@ -153,7 +157,7 @@ export function parsePmx(data,{deform=false}={}){
   }
   const softBodies=version===2?0:count(100_000,'软体');
   if(deform)for(let i=0;i<softBodies;i++){
-    const label=text(true);text();
+    const label=text(true,inspectNames);text();
     const shape=u8(),mat=index(material),group=u8(),mask=u16(),flags=u8();
     take(8);
     const mass=number(),margin=number();take(4);
