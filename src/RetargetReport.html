@@ -85,6 +85,9 @@ aside{background:var(--panel);border-left:1px solid var(--rule);display:flex;fle
 .curve polyline{stroke-width:2;stroke-linejoin:round;stroke-linecap:round;fill:none}
 #traceBefore{stroke:var(--rose)}#traceAfter{stroke:var(--mint)}
 #traceHint{text-align:center}
+#drive{padding-top:6px;margin-top:10px;border-top:1px solid var(--rule)}
+#drive .jump{margin:5px 0 0}
+#driveState{color:var(--gold)}
 #change{font-weight:600}#change.down{color:var(--mint)}#change.up{color:var(--rose)}
 table{margin:9px 0 7px;border-collapse:collapse;width:100%;table-layout:fixed;text-align:right}
 th,td{padding:5px 0 5px 3px;font-weight:400;overflow-wrap:anywhere}
@@ -233,6 +236,13 @@ details{margin-top:7px}summary{cursor:pointer;color:var(--muted);padding:4px 0}
               </g>
             </svg>
             <div class="topline muted"><span id="traceStart"></span><span id="traceHint"></span><span id="traceEnd"></span></div>
+            <div id="drive" hidden>
+              <div class="topline"><span>目标足部控制</span><b id="driveState"></b></div>
+              <div class="jump">
+                <select id="driveSelect" aria-label="按 IK 开关状态跳到该段首帧"></select>
+                <button id="driveJump">定位段首</button>
+              </div>
+            </div>
           </div>
         </div>
       </div>
@@ -541,6 +551,19 @@ function plotTrace(t){
   $('footFocus').disabled=!frames.some(f=>t.start<=f&&f<=t.end);
   $('footFocus').title=$('footFocus').disabled?'此段没有骨架采样':'固定在本段首个采样帧，按 Esc 或移出该段退出';
   $('traceStart').textContent=t.start;$('traceEnd').textContent=t.end;
+  const select=$('driveSelect');
+  select.replaceChildren();$('drive').hidden=!t.ikEnabled;
+  if(t.ikEnabled){
+    const flags=t.ikEnabled;
+    for(let i=0,j;i<flags.length;i=j){
+      j=i+1;while(j<flags.length&&flags[j]===flags[i])j++;
+      const first=t.start+i,last=t.start+j-1;
+      const label=(flags[i]?'IK':'FK')+' · '+first+(last===first?'':' – '+last)+' 帧';
+      const option=add(select,'option',label);
+      option.value=first;option.disabled=!frames.some(f=>first<=f&&f<=last);
+    }
+    select.onchange=$('driveJump').onclick=()=>seekTrace(Number(select.value));
+  }
   chart.setAttribute('aria-valuemin',t.start);chart.setAttribute('aria-valuemax',t.end);
   traceScale=t.trace.reduce((max,p)=>Math.max(max,p[0],p[1]),0)||1;
   for(const [i,id] of ['traceBefore','traceAfter'].entries()){
@@ -553,6 +576,16 @@ function updateTrace(){
   const t=contacts[chosenContact];
   if(!t.trace)return;
   const frame=frames[index],j=frame-t.start,p=t.trace[j];
+  if(t.ikEnabled){
+    const flags=t.ikEnabled,select=$('driveSelect');
+    $('driveState').textContent=p?(flags[j]?'IK 开启':'FK 驱动'):'区间外';
+    if(p){
+      let first=j;
+      while(first&&flags[first-1]===flags[j])first--;
+      select.value=t.start+first;
+    }
+    $('driveJump').disabled=select.selectedIndex<0||select.selectedOptions[0].disabled;
+  }
   $('traceA').textContent=fmt(p?.[0]);$('traceB').textContent=fmt(p?.[1]);
   $('traceHint').textContent=p?'踝部漂移 · 点击定位':'当前帧在区间外';
   chart.setAttribute('aria-valuenow',clamp(frame,t.start,t.end));

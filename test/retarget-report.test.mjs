@@ -213,6 +213,12 @@ test('contact traces, twist shares and projected joint peaks are bounded and val
   assert.deepEqual(data.diagnostics.projected,[row]);
   assert.deepEqual(data.diagnostics.contacts[0].trace,trace);
   assert.deepEqual(data.diagnostics.twists[0].weights,[.25]);
+  const flags=Array.from({length:14},(_,i)=>i<3||i>=7);
+  const driven=payload(await report({contacts:[{...contact,trace,ikEnabled:flags}]}));
+  assert.deepEqual(driven.diagnostics.contacts[0].ikEnabled,flags);
+  for(const ikEnabled of [[true],flags.with(0,1),flags.with(1,undefined),Array(14),null])
+    await assert.rejects(report({contacts:[{...contact,trace,ikEnabled}]}),/开关/);
+  await assert.rejects(report({contacts:[{...contact,ikEnabled:flags}]}),/开关/);
   for(const invalid of [[],trace.slice(1),Array(14),Array(14).fill([0,0,0,0,NaN]),
       Array(14).fill([-1,0,0,0,0]),Array(14).fill([0,0,0,0,0,'private'])])
     await assert.rejects(report({contacts:[{...contact,trace:invalid}]}),/曲线/);

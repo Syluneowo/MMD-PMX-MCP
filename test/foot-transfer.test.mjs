@@ -12,6 +12,23 @@ const main='左足ＩＫ',spare='左サブIK';
 const key=(name,frame,position=[0,0,0],quaternion=[0,0,0,1])=>({name,frame,position,quaternion});
 const manual={footLock:'manual',footBlend:0,footContacts:[{side:'left',start:0,end:10}]};
 
+test('a stationary live IK goal still prepares the corresponding FK pose without moving the controller',()=>{
+  const model=atlas(),bones=[key(main,0,[0,.6,.1]),key(main,10,[0,.6,.1])];
+  const clip=parseMotion(writeRetargetVmd(null,{modelName:'Atlas',bones}));
+  const {vmd,result}=retargetMotion(atlas(),model,clip,{ikMode:'transfer',...manual});
+  assert.equal(result.feet.alignedFrames,11);
+  assert.equal(result.feet.controllerFrames,0);
+  assert.equal(result.feet.shiftedFrames,0);
+  const output=parseMotion(vmd),raw=animator(model,output,{ik:false}),reference=animator(model,clip);
+  for(let f=0;f<=10;f++){
+    const a=reference.updateSkeleton(f),b=raw.updateSkeleton(f);
+    for(const id of [11,12,13,31]){
+      assert.ok(a[id].point.distanceTo(b[id].point)<1e-5);
+      assert.ok(a[id].world.angleTo(b[id].world)<1e-5);
+    }
+  }
+});
+
 function replay(target,bones,disableAt,options){
   const switches=new Map([[main,[{frame:disableAt,enabled:false}]]]);
   const input=parseMotion(writeRetargetVmd(null,{modelName:'Atlas',bones,switches}));

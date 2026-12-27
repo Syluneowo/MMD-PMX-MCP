@@ -176,3 +176,29 @@
 同一个手腕朝向可能来自正转 240° 或反转 120°。分段分配时两者会得到不同的袖筒姿势。工具在截取前先读取已有的转动历史，`twists.warmupFrames` 记录实际参考的帧数。本例为 48，先前的动作不会写进输出骨骼轨道。
 
 历史采样最多再读 1800 帧，与导出区间共用 1200 万次骨骼采样预算。历史跨度很大时会优先取已有的骨骼与 IK 开关键帧，若仍超出预算则只参考最近的一段并给出警告。若相邻采样之间已转过半圈以上，仅靠两个姿势无法确定圈数与方向。制作源动作时请保留中间关键帧。
+
+## 6. 检查脚踩地期间的 IK 开关
+
+源模型改为 `Relay.pmx`，源动作换成 `Switch.vmd`，目标仍用 `Atlas.pmx`。在这段测试动作中，左脚从第 18 帧踩到第 38 帧。程序故意给根骨添加 0.27 个模型单位的滑移，以便比较锁脚前后。预演请求如下。
+
+```json
+{
+  "sourcePath": "C:/Models/Relay.pmx",
+  "path": "C:/Models/Atlas.pmx",
+  "motionPath": "C:/Models/Switch.vmd",
+  "ikMode": "transfer",
+  "footLock": "manual",
+  "footContacts": [{"side": "left", "start": 18, "end": 38}],
+  "footBlend": 0,
+  "reportPath": "C:/Models/Handoff-review-01.html"
+}
+```
+
+打开 `Handoff.html#contact=1`。在「防滑诊断」中找到「目标足部控制」，依次选择 IK 第 18–24 帧、FK 第 25–31 帧、IK 第 32–38 帧。开关状态取自写出再读回的 VMD。重点看第 24 到 25 帧和第 31 到 32 帧的交接。
+
+- `Slide.vmd` 保留开关，关闭锁脚。第 28 帧的滑移最明显。
+- `Handoff.vmd` 保留开关，手工锁定这一段。IK 开启时同步移动足部目标，并把目标大腿和膝盖的起始姿势对齐到解算结果，减少播放器重新求解时的偏差。IK 关闭时直接调整腿部关键帧。
+- `Baked.vmd` 使用相同落脚点，将 `ikMode` 改为 `bake`。整个输出区间内双腿 IK 都关闭，动作写入骨骼。
+- `Return.vmd` 把 `Switch.vmd` 烘焙回 23 根骨骼的 `Pilot.pmx`，位移倍率约为 2/3。请切换模型后再载入。Pilot 没有 IK 控制器，模型帧总数为零。左脚在第 18 至 38 帧仍保持落地。
+
+`feet.controllerFrames` 表示通过已开启的足部控制器校正的帧数，`feet.alignedFrames` 表示调整了髋或膝初始姿势的帧数。即使控制器本来就在落脚点，腿部姿势也可能需要对齐。`footStrength` 为 0 或关闭锁脚时，两项都不会执行。

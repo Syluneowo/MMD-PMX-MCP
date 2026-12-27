@@ -17,11 +17,14 @@ function bake(inputBytes,options={},sourceBytes=raw.source){
   const {vmd}=retargetMotion(source,target,input,{ikMode:'bake',footLock:'off',...options});
   const output=parseMotion(vmd);
   assert.equal(output.name,'Atlas');
+  // Existing model keys still carry an explicit, complete IK panel.
+  const frames=new Set([0,...[...input.switches.values()].flatMap(keys=>keys.map(k=>k.frame))]);
   for(const id of [31,32]){
     const name=target.bones[id].name;
     assert.ok(!output.bones.has(name));
     assert.deepEqual(output.switches.get(name),[
-      {frame:0,enabled:false},{frame:input.last+1,enabled:true}
+      ...[...frames].sort((a,b)=>a-b).map(frame=>({frame,enabled:false})),
+      {frame:input.last+1,enabled:true}
     ]);
   }
   // Replay the serialized switches too. Live target IK would hide incorrect FK keys.

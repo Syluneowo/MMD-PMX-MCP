@@ -19,7 +19,7 @@ export function retargetPlan(source,target,motion,options){
     ?['editor',targetSource.pid,targetSource.revision]
     :[targetSource?.mode,targetSource?.path];
   const header=JSON.stringify([sourcePath,identity,motionPath,settings],orderedKeys);
-  const hash=createHash('sha256').update('retarget-v1\0').update(header).update('\0');
+  const hash=createHash('sha256').update('retarget-v2\0').update(header).update('\0');
   for(const raw of [source?.raw,target?.raw,motion?.raw]){
     if(!(raw instanceof Uint8Array)||!raw.byteLength)
       throw new Error('重定向预演需要源模型、目标模型和 VMD 动作的原始字节。');

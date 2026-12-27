@@ -10,7 +10,7 @@ import {retargetPlan} from './retarget-plan.mjs';
 import {retargetMorphs} from './retarget-morphs.mjs';
 import {retargetSwitches} from './retarget-ik.mjs';
 import {simplifyTrack} from './retarget-simplify.mjs';
-import {writeRetargetVmd,canWriteVmdName} from './retarget-vmd.mjs';
+import {encodeRetargetVmd,canWriteVmdName} from './retarget-vmd.mjs';
 import {normalizeMotionOptions} from './motion-options.mjs';
 import {prepareTwists,attachTwists,twistHistory} from './retarget-twist.mjs';
 import {twistPeak} from './twist-math.mjs';
@@ -243,7 +243,8 @@ function bakeBones(source,target,motion,selection,settings,limits){
 
 export function retargetMotion(source,target,motion,options={}){
   const advanced=normalizeMotionOptions(options);
-  const planId=retargetPlan(source,target,motion,{...options,...advanced});
+  const {visibilityMode='preserve'}=options;
+  const planId=retargetPlan(source,target,motion,{...options,...advanced,visibilityMode});
   source=applyIkOverrides(source,'source',advanced.ikOverrides);
   target=applyIkOverrides(target,'target',advanced.ikOverrides);
   const {match,summary}=correspondence(source,target,options);
@@ -252,7 +253,7 @@ export function retargetMotion(source,target,motion,options={}){
   const scale=options.scale??Number(summary.estimatedScale.toPrecision(7));
   if(!Number.isFinite(scale)||scale<=0||scale>1000)throw new Error('位移比例异常，请指定 (0,1000] 内的 scale。');
   if(!['pose','local'].includes(rotationMode))throw new Error('rotationMode 参数无效。');
-  const settings={...range,rotationMode,ikMode,morphMode,scale,simplify,...advanced};
+  const settings={...range,rotationMode,ikMode,morphMode,visibilityMode,scale,simplify,...advanced};
   if(ikMode==='transfer'&&advanced.ikOverrides.length)throw new Error('自定义 IK 限位需要 ikMode 为 bake，VMD 不能修改目标 PMX 的 IK 限位。');
   if(advanced.footContacts.some(c=>c.start<range.start||c.end>range.end))
     throw new Error('footContacts 接触区间必须在重定向帧范围内。');
@@ -279,7 +280,9 @@ export function retargetMotion(source,target,motion,options={}){
     constraints.limits,settings,warnings);
   const bones=[];
   for(const keys of baked.tracks.values())for(const key of simplify?simplifyTrack(keys):keys)bones.push(key);
-  const vmd=writeRetargetVmd(motion,{modelName:target.name,bones,morphs:morph.morphs,switches:ik.switches});
+  const {vmd,ikTracks,droppedVisibility}=encodeRetargetVmd(motion,
+    {modelName:target.name,bones,morphs:morph.morphs,switches:ik.switches,visibilityMode},ik.names);
+  if(droppedVisibility)warnings.add('按 visibilityMode="drop" 舍弃了 '+droppedVisibility+' 个模型隐藏帧，导入后请复核显隐状态。');
   const boneTracks=baked.tracks.size,limitedLinks=constraints.limits.size;
   const projected=baked.projected.slice(0,256);
   if(projected.length<baked.projected.length)warnings.add('受限位校正的骨骼超过 256 根，仅列出角度变化最大的 256 根。');
@@ -290,11 +293,11 @@ export function retargetMotion(source,target,motion,options={}){
     feet,twists:{chains:twists,folded,warmupFrames:baked.warmupFrames},
     ik:{limitedLinks,projectedKeys:baked.projectedKeys,projected,overrides:advanced.ikOverrides.length},
     correctedSegments:baked.corrections,boneTracks,boneKeys:bones.length,sampledKeys:boneTracks*range.frames,
-    morphTracks:morph.matched,morphKeys:morph.morphs.length,ikTracks:ik.switches.size,bytes:vmd.length,
+    morphTracks:morph.matched,morphKeys:morph.morphs.length,ikTracks,bytes:vmd.length,
     droppedBones:dropped.length,droppedBoneNames:dropped.slice(0,32),
     combinedControlCount:selection.combined.length,combinedControls:selection.combined.slice(0,32),
     skippedPairs:skipped.length,skippedTargetIndices:skipped.slice(0,32),
     droppedMorphs:morph.dropped.length,droppedMorphNames:morph.dropped.slice(0,32),
-    droppedSwitches:missedIK.length,warnings:[...warnings]};
+    droppedSwitches:missedIK.length,droppedVisibility,warnings:[...warnings]};
   return {result,match,vmd,combined:selection.combined,diagnostics,source,target};
 }

@@ -94,14 +94,18 @@ function densePlayer(target,tracks,extras,morphKeys,switches,{start,end,frames,i
     if(!morphs.has(k.name))morphs.set(k.name,[]);
     morphs.get(k.name).push(k);
   }
-  const play=animator(target,{name:target.name,last:end,bones,morphs,switches},{ikLimits});
-  function pose(frame){
+  const clip={name:target.name,last:end,bones,morphs,switches};
+  const play=animator(target,clip,{ikLimits});
+  let fk;
+  function pose(frame,withIk=true){
     for(const [id,keys] of tracks){
       const slot=slots.get(id),k=keys[frame-start];
       slot.position.fromArray(k.position);
       slot.rotation.fromArray(k.quaternion).normalize();
     }
-    return play.updateSkeleton(frame);
+    if(withIk)return play.updateSkeleton(frame);
+    fk??=animator(target,clip,{ik:false});
+    return fk.updateSkeleton(frame);
   }
   function edit(frame,id){
     if(!tracks.has(id)){
@@ -146,39 +150,58 @@ function correct(legs,bones,player,limits,switches,settings,feet){
       const active=leg.controls.filter(id=>enabled(switches,bones[id].name,frame));
       if(active.length)leg.lastControl=active.at(-1);
       const fk=leg.constraints.get(leg.lastControl)??limits;
-      return {leg,hip,goal,active,fk,...legReach(leg,states,bones,fk)};
+      const move=goal.distanceTo(foot)>leg.length*1e-7;
+      return {leg,hip,goal,active,fk,move,...legReach(leg,states,bones,fk)};
     });
-    if(!constraints.some(({leg,goal})=>goal.distanceTo(states[leg.ankle].point)>leg.length*1e-7))continue;
-    const shift=pelvisOffset(constraints,shiftLimit);
-    if(shift.lengthSq()>1e-18){
+    const moving=constraints.some(c=>c.move);
+    if(!moving&&!constraints.some(c=>c.active.length))continue;
+    const shift=moving?pelvisOffset(constraints,shiftLimit):new Vector3();
+    const shifted=shift.lengthSq()>1e-18;
+    if(shifted){
       translate(rootBone,shift.clone());
       feet.maxRootShift=Math.max(feet.maxRootShift,shift.length());
       feet.shiftedFrames++;
     }
     const controllers=[];
-    for(const {leg,goal,active,fk} of constraints){
+    for(const {leg,goal,active,fk,move} of constraints){
       const {ankle}=leg;
+      // A stationary ankle may have an unreachable IK goal. Preserve it
+      // when only the other leg moves, unless the shared pelvis also moved.
+      const adjust=move||shifted;
       if(active.length){
-        // An enabled IK chain overwrites FK angles on playback. Move its
-        // paired goal in its own parent's coordinates instead.
-        for(const controller of active){
+        // Move each paired goal in its own parent's coordinates.
+        if(adjust)for(const controller of active){
           const delta=goal.clone().sub(states[controller].point);
           if(rootBone!==null&&ancestor(bones,controller,rootBone))delta.sub(shift);
           translate(controller,delta);
         }
-        controllers.push({ankle,world:states[ankle].world.clone()});
-      }else{
+        controllers.push({leg,world:adjust?states[ankle].world.clone():null});
+      }else if(adjust){
         const aim=goal.clone().sub(shift);
         if(aim.distanceTo(states[ankle].point)>leg.length*1e-8)plantLeg(leg,aim,states,bones,fk,key);
       }
     }
+    let aligned=false;
     if(controllers.length){
-      player.pose(frame);
-      for(const {ankle,world} of controllers)
-        writeLocal(key(ankle),states[ankle],parent(ankle).clone().invert().multiply(world));
-      feet.controllerFrames++;
+      if(moving)player.pose(frame);
+      // MMD starts each IK pass from the keyed FK pose. A distant start
+      // can leave a visible heel jump when the switch changes, even when
+      // the ankle goal is exact. Seed the two joints from the solved pose,
+      // undoing bone morphs via the pre-IK locals. Keep IK and its keys.
+      const raw=player.pose(frame,false);
+      for(const {leg,world} of controllers){
+        const {hip,knee,ankle}=leg;
+        for(const id of [hip,knee]){
+          if(Math.abs(raw[id].local.dot(states[id].local))>=1-1e-14)continue;
+          writeLocal(key(id),raw[id],states[id].local);
+          aligned=true;
+        }
+        if(world)writeLocal(key(ankle),states[ankle],parent(ankle).clone().invert().multiply(world));
+      }
+      if(controllers.some(c=>c.world))feet.controllerFrames++;
+      if(aligned)feet.alignedFrames++;
     }
-    feet.correctedFrames++;
+    if(moving||aligned)feet.correctedFrames++;
   }
 }
 
@@ -188,7 +211,7 @@ export function lockFeet(source,target,motion,selection,tracks,morphs,switches,l
   const {usable:pairs,ikControllers}=selection;
   const {start,end,footLock,footStrength:strength,footBlend:blend,ikLimits}=settings;
   const feet={contacts:[],contactCount:0,rootBone:null,shiftLimit:0,maxRootShift:0,shiftedFrames:0,
-    correctedFrames:0,controllerFrames:0,peakBefore:0,peakAfter:0,maxError:0};
+    correctedFrames:0,controllerFrames:0,alignedFrames:0,peakBefore:0,peakAfter:0,maxError:0};
   if(footLock==='off'||(footLock==='auto'&&settings.rotationMode==='local'))return ()=>feet;
   let legs=mappedLegs(source,target,pairs,settings,warnings);
   if(!legs.length)return ()=>feet;
@@ -227,7 +250,8 @@ export function lockFeet(source,target,motion,selection,tracks,morphs,switches,l
   }
   correct(legs,target.bones,player,limits,switches,settings,feet);
   return (vmd,diagnostics)=>{
-    sample(legs,start,end,animator(target,parseMotion(vmd),{ikLimits}).updateSkeleton,'after');
+    const replay=parseMotion(vmd);
+    sample(legs,start,end,animator(target,replay,{ikLimits}).updateSkeleton,'after');
     for(const leg of legs){
       const {side,ankle}=leg;
       for(const {start,end} of leg.contacts){
@@ -252,7 +276,7 @@ export function lockFeet(source,target,motion,selection,tracks,morphs,switches,l
     // The full curves belong to the offline report only, never the MCP
     // summary. Each curve starts at its own contact origin, like peakDrift.
     diagnostics.contacts=feet.contacts.map(c=>{
-      const {before,after}=legs.find(leg=>leg.side===c.side);
+      const {before,after,controls}=legs.find(leg=>leg.side===c.side);
       const first=c.start-start;
       function drift(rows,i){
         const a=rows[first].ankle,b=rows[i].ankle;
@@ -260,7 +284,10 @@ export function lockFeet(source,target,motion,selection,tracks,morphs,switches,l
       }
       const trace=[];
       for(let i=first;i<=c.end-start;i++)trace.push([drift(before,i),drift(after,i),...before[i].ankle]);
-      return {...c,trace};
+      const row={...c,trace};
+      if(controls.length)row.ikEnabled=trace.map((_,i)=>
+        controls.some(id=>enabled(replay.switches,target.bones[id].name,c.start+i)));
+      return row;
     });
     return feet;
   };

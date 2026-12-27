@@ -15,6 +15,10 @@ function samples(start,end,boneCount,contacts=[],projected=[],twists=[]){
   const peaks=new Map();
   for(const {before,after} of contacts)for(const {peakFrame,peakDrift} of [before,after])
     peaks.set(peakFrame,Math.max(peaks.get(peakFrame)??0,peakDrift));
+  for(const {start:first,ikEnabled} of contacts)if(ikEnabled){
+    for(let i=0;i<ikEnabled.length;i++)if(!i||ikEnabled[i]!==ikEnabled[i-1])
+      peaks.set(first+i,peaks.get(first+i)??0);
+  }
   for(const {peakFrame,peakDegrees} of projected)
     peaks.set(peakFrame,Math.max(peaks.get(peakFrame)??0,peakDegrees/180));
   for(const {peakFrame,peakDegrees} of twists)if(peakFrame!==undefined)
@@ -64,6 +68,14 @@ function reportDiagnostics(data,start,end,targetIndex){
         if(!Array.isArray(row)||row.length!==5||!distance(row[0])||!distance(row[1])||
            ![row[2],row[3],row[4]].every(Number.isFinite))throw new Error('骨架对比报告的接触曲线数值无效。');
         return [row[0],row[1],row[2],row[3],row[4]];
+      });
+    }
+    if(item.ikEnabled!==undefined){
+      if(!out.trace||!Array.isArray(item.ikEnabled)||item.ikEnabled.length!==out.trace.length)
+        throw new Error('骨架对比报告的足部 IK 开关数量无效。');
+      out.ikEnabled=Array.from(item.ikEnabled,on=>{
+        if(typeof on!=='boolean')throw new Error('骨架对比报告的足部 IK 开关值无效。');
+        return on;
       });
     }
     return out;

@@ -43,6 +43,7 @@ test('MCP advertises strict skeleton and retarget inputs with preview as the def
   assert.deepEqual([...retarget.inputSchema.required].sort(),['motionPath','sourcePath']);
   assert.equal(match.inputSchema.properties.section.default,'pairs');
   assert.equal(retarget.inputSchema.properties.apply.default,false);
+  assert.equal(retarget.inputSchema.properties.visibilityMode.default,'preserve');
   for(const tool of [match,retarget])assert.equal(tool.inputSchema.additionalProperties,false);
   const override=match.inputSchema.properties.overrides.items;
   assert.deepEqual([...override.required].sort(),['source','target']);
@@ -115,6 +116,30 @@ test('MCP retarget preview exports a separate VMD and offline report that agree 
   // Simplification can drop interior keys while preserving both endpoints.
   for(const row of page.items)assert.deepEqual([row.firstKey,row.lastKey],[0,60],row.name);
   await checkFiles(outputPath,reportPath);
+});
+
+test('MCP requires an explicit preview before losing hidden frames on a target without IK',async t=>{
+  const {file,motion,retarget,checkFiles}=await workspace(t);
+  const motionPath=file('hidden.vmd'),outputPath=file('visible.vmd');
+  // Hide at 54, then show again at 59. Scene keys survive a range cut.
+  const rows=Buffer.alloc(22);
+  rows.writeUInt32LE(2);rows.writeUInt32LE(54,4);rows.writeUInt32LE(59,13);rows[17]=1;
+  const data=Buffer.concat([motion.subarray(0,-4),rows]);
+  await writeFile(motionPath,data,{flag:'wx'});
+  const args={motionPath,start:5,end:15};
+  await assert.rejects(retarget(args),/第 54 帧.*visibilityMode/);
+  const preview=await retarget({...args,visibilityMode:'drop'});
+  assert.equal(preview.droppedVisibility,1);
+  assert.ok(preview.warnings.some(x=>x.includes('visibilityMode')));
+  const apply={...args,apply:true,planId:preview.planId,outputPath};
+  await assert.rejects(retarget(apply),/planId/);
+  await checkFiles(motionPath);
+  const done=await retarget({...apply,visibilityMode:'drop'});
+  assert.equal(done.ikTracks,0);
+  const raw=await readFile(outputPath);
+  assert.deepEqual(raw.subarray(parseMotion(raw).morphEnd),Buffer.alloc(16));
+  assert.deepEqual(await readFile(motionPath),data);
+  await checkFiles(motionPath,outputPath);
 });
 
 test('MCP local mode preserves rotations, scales translation and keeps absolute frame numbers',async t=>{

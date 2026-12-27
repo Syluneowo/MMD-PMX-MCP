@@ -75,5 +75,5 @@ export function retargetSwitches(source,target,motion,pairs,{ikMode='bake',start
     if(disabled)warnings.push(disabled+' 条目标 IK 链没有对应的源 IK，已在重定向区间内关闭。');
     if(skipped)warnings.push(skipped+' 条源 IK 开关轨道没有对应的目标 IK，已跳过。');
   }
-  return {switches,warnings};
+  return {switches,warnings,names};
 }

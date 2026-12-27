@@ -146,8 +146,15 @@ tool('mmd_select','切换到模型或相机。先读 mmd_state.slots，0 通常�
 tool('mmd_view','切换前后左右上下标准视角，不登记关键帧。',{pid,view:z.enum(['front','back','top','left','right','bottom'])},a=>mmdOp('view',a));
 tool('mmd_playback','向 MMD 请求播放或停止。没有动作时可能立即结束，需读回状态。',{pid,action:z.enum(['play','stop'])},a=>mmdOp('playback',a));
 const confirmModel=z.boolean().default(false).describe('为 true 时仅确认本次载入新出现的标准模型信息窗口，其他弹窗仍需人工处理');
-tool('mmd_load','添加可信的 PMX/PMD 模型，或载入 VMD、VPD、WAV。导入 VMD/VPD 会影响当前关键帧，必须指定 expectedSlot。sent_unverified 仅表示已投递，不能当作载入成功。',
- {pid,path:file,confirmModel,expectedSlot:index.optional()},async a=>loadAsset(await choose('mmd',a.pid),await validatePath(a.path,assets),a.confirmModel,a.expectedSlot));
+tool('mmd_load','添加可信的 PMX/PMD 模型，或载入 VMD、VPD、WAV。导入 VMD/VPD 会影响当前关键帧，必须指定 expectedSlot。若 VMD 0002 的显隐帧含 0 个 IK 开关，将拒绝投递。sent_unverified 仅表示已投递，不能当作载入成功。',
+ {pid,path:file,confirmModel,expectedSlot:index.optional()},async a=>{
+   const asset=await validatePath(a.path,assets);
+   if(path.extname(asset).toLowerCase()==='.vmd'){
+     const {checkMmdVmd}=await import('./vmd-compat.mjs');
+     await checkMmdVmd(asset);
+   }
+   return loadAsset(await choose('mmd',a.pid),asset,a.confirmModel,a.expectedSlot);
+ });
 tool('mmd_model_prompt','仅接受或取消 mmd_state 中带 modelPrompt 标识的模型信息弹窗。其他类型弹窗不处理。',
  {pid,token:z.string().regex(/^\d+-\d+$/),accept:z.boolean()},a=>mmdOp('modelPrompt',a));
 tool('pmx_to_mmd','将 PMXEditor 当前模型含未保存改动导出为同目录新副本，追加到已打开的 MMD。不会覆盖原文件或替换现有模型。若未保存过，须传 path。保持这个副本供工程重新打开。',

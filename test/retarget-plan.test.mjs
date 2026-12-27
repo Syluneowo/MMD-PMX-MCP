@@ -50,7 +50,7 @@ test('retarget apply requires the previewed computation settings, including orde
   for(const change of [
     {overrides:options.overrides.toReversed()},{overrides:[{source:1,target:3}]},
     {exclude:[8]},{useGeometry:false},{scale:1},{rotationMode:'world'},{ikMode:'transfer'},
-    {morphMode:'drop'},{start:1},{end:49},{strict:false},{extraSetting:{enabled:true}}
+    {morphMode:'drop'},{visibilityMode:'drop'},{start:1},{end:49},{strict:false},{extraSetting:{enabled:true}}
   ])assert.throws(()=>plan({...apply,...change}),/planId/);
   assert.throws(()=>plan({apply:true}),/planId/);
   assert.throws(()=>plan({...apply,apply:'true'}),/apply/);

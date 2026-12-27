@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {makeVmd} from '../vmd.mjs';
 import {parseMotion} from '../motion.mjs';
-import {canWriteVmdName,writeRetargetVmd} from '../retarget-vmd.mjs';
+import {canWriteVmdName,encodeRetargetVmd,writeRetargetVmd} from '../retarget-vmd.mjs';
 
 const bone=(frame,name='腕')=>({name,frame,position:[frame,-2,.5],quaternion:[0,1,0,2]});
 const morph=(frame,name='目')=>({name,frame,weight:-.25});
@@ -65,6 +65,61 @@ test('retarget inserts omitted scene counts before the visibility section of sho
     assert.deepEqual(out.subarray(motion.morphEnd),Buffer.concat([...preserved,
       Buffer.alloc(4*(3-i)),visibility([[5,1,['IK',1]]])]));
   }
+});
+
+test('MMD model frames carry complete target IK snapshots with the last visibility at each time',()=>{
+  const old=visibility([[6,0,['Old',0]],[9,0],[3,1],[9,1],[8,0,['Old',1]]]);
+  const tail=Buffer.of(0,22,0,0),raw=Buffer.concat([source,...scene,old,tail]);
+  const motion=parseMotion(raw),names=new Set(['Right','Left','Toe']);
+  const switches=new Map([['Left',[toggle(10),toggle(5,false)]],['Right',[toggle(8,false)]]]);
+  const original=structuredClone(switches);
+  const {vmd,ikTracks}=encodeRetargetVmd(motion,{...target,switches},names);
+  assert.equal(ikTracks,3);
+  const expected=[[3,1,1,1],[5,1,1,0],[6,0,1,0],[8,0,0,0],[9,1,0,0],[10,1,0,1]];
+  const section=visibility(expected.map(([f,v,r,l])=>[f,v,['Right',r],['Left',l],['Toe',1]]));
+  assert.deepEqual(vmd,Buffer.concat([makeVmd(target).subarray(0,-16),...scene,section,tail]));
+  const after=parseMotion(vmd);
+  assert.equal(after.switches.size,3);
+  assert.ok(after.switches.get('Toe').every(k=>k.enabled));
+  assert.deepEqual(switches,original);
+  assert.equal(encodeRetargetVmd(null,target,names).ikTracks,0);
+  // No controller names exist on an FK-only target. Do not invent any.
+  assert.throws(()=>encodeRetargetVmd(motion,target,new Set()),/第 6 帧.*visibilityMode/);
+  const fk=encodeRetargetVmd(motion,{...target,visibilityMode:'drop'},new Set());
+  assert.equal(fk.ikTracks,0);
+  assert.equal(fk.droppedVisibility,2);
+  assert.deepEqual(fk.vmd,Buffer.concat([makeVmd(target).subarray(0,-16),...scene,visibility([]),tail]));
+});
+
+test('explicitly dropping visibility leaves complete IK records at required switch frames',()=>{
+  const old=visibility([[17,0],[5,1],[5,0],[16,1]]),names=new Set(['Left','Right']);
+  const motion=parseMotion(Buffer.concat([source,...scene,old]));
+  assert.throws(()=>encodeRetargetVmd(motion,target,new Set()),/第 5 帧/);
+  assert.throws(()=>encodeRetargetVmd(motion,{...target,visibilityMode:'auto'},names),/visibilityMode/);
+  const switches=new Map([['Left',[toggle(5,false),toggle(12)]]]);
+  const {vmd,droppedVisibility}=encodeRetargetVmd(motion,{...target,switches,visibilityMode:'drop'},names);
+  assert.equal(droppedVisibility,2);
+  assert.deepEqual(vmd,Buffer.concat([makeVmd(target).subarray(0,-16),...scene,
+    visibility([[5,1,['Left',0],['Right',1]],[12,1,['Left',1],['Right',1]]])]));
+});
+
+test('an FK-only export omits redundant visible model keys without losing the scene or trailer',()=>{
+  const old=visibility([[9,0],[3,1,['Old',0]],[9,1],[8,1,['Old',1]]]),tail=Buffer.of(0,22,0,0);
+  const motion=parseMotion(Buffer.concat([source,...scene,old,tail]));
+  const {vmd,ikTracks}=encodeRetargetVmd(motion,target,new Set());
+  assert.equal(ikTracks,0);
+  assert.deepEqual(vmd,Buffer.concat([makeVmd(target).subarray(0,-16),...scene,visibility([]),tail]));
+  assert.equal(parseMotion(vmd).switches.size,0);
+});
+
+test('model snapshots check expanded size and controller limits before allocating a panel',()=>{
+  const names=new Set(Array.from({length:16385},(_,i)=>'IK'+i));
+  const motion=parseMotion(Buffer.concat([source,Buffer.alloc(12),visibility([[7,1]])]));
+  assert.throws(()=>encodeRetargetVmd(motion,target,names),/同一帧/);
+  names.delete('IK16384');
+  const switches=new Map([['IK0',Array.from({length:200},(_,i)=>toggle(i))]]);
+  assert.throws(()=>encodeRetargetVmd(motion,{...target,switches},names),/64 MiB/);
+  assert.throws(()=>encodeRetargetVmd(motion,{...target,switches},new Set(['X'])),/名单/);
 });
 
 test('retarget permits IK-only output and falls back for an invalid model label only',()=>{

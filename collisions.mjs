@@ -144,6 +144,7 @@ export function registerCollisions({tool,pid,revision,file,dest,activePmx}){
       rotationMode:z.enum(['pose','local']).default('pose').describe('pose 校正静止姿态与父骨层级，local 沿用局部旋转。'),
       ikMode:z.enum(['bake','transfer']).default('bake').describe('bake 解算源 IK 并关闭目标 IK，transfer 转换已匹配控制骨和开关。'),
       morphMode:z.enum(['matched','drop']).default('matched').describe('仅迁移唯一匹配且类型相同的表情，或忽略所有表情。'),
+      visibilityMode:z.enum(['preserve','drop']).default('preserve').describe('默认保留模型显隐。目标没有 IK 且源含隐藏帧时，只有显式选择 drop 才会舍弃显隐并继续。'),
       simplify:z.boolean().default(true).describe('移除能用线性和球面插值复现的冗余骨骼关键帧。'),
       strict:z.boolean().default(false).describe('无法迁移源动作中使用的轨道时中止。'),
       reportPath:dest.optional().describe('新建 HTML 对照报告，内含两套骨架与运动坐标。')},(a,signal)=>{

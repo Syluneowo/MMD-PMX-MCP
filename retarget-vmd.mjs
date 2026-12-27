@@ -81,20 +81,50 @@ function writeTracks(out,p,keys,bone){
   return p;
 }
 
-export function writeRetargetVmd(motion,{modelName,bones=[],morphs=[],switches=new Map()}){
+// The low-level writer also produces source fixtures. Keep its explicit
+// sparse IK records and the order of same-frame visibility records intact.
+export function writeRetargetVmd(motion,tracks){
+  return encodeRetargetVmd(motion,tracks).vmd;
+}
+
+// MMD reads model keys as snapshots of the controller panel. In particular,
+// baking a switched source must not leave empty IK rows between populated
+// ones. Retarget callers supply all target names, even always-on controllers.
+export function encodeRetargetVmd(motion,{modelName,bones=[],morphs=[],switches=new Map(),visibilityMode='preserve'},ikNames){
   if(!Array.isArray(bones)||!Array.isArray(morphs)||!(switches instanceof Map))
     throw new Error('VMD 重定向轨道格式无效。');
   if(bones.length>maxKeys||morphs.length>maxKeys)throw new Error('VMD 骨骼或表情关键帧数量超限。');
-  const {rows,byFrame,scene,padding,tail}=sourceSections(motion);
+  if(ikNames!==undefined&&!(ikNames instanceof Set))throw new Error('目标 IK 名单无效。');
+  if(!['preserve','drop'].includes(visibilityMode))throw new Error('visibilityMode 需为 preserve 或 drop。');
+  const {rows:original,byFrame,scene,padding,tail}=sourceSections(motion);
+  // Only the last visibility state at a timestamp can be displayed. Writing
+  // the full IK panel twice would duplicate every named switch at that time.
+  const complete=!!ikNames?.size;
+  const rows=ikNames?[...byFrame.values()]:original;
+  // A source model frame often just toggles IK. On a fully FK rig these
+  // would become zero-controller rows, which some MMD builds cannot load.
+  let droppedVisibility=0;
+  if(ikNames?.size===0||visibilityMode==='drop'){
+    let first=Infinity;
+    for(const row of byFrame.values())if(!row.visible){
+      first=Math.min(first,row.frame);droppedVisibility++;
+    }
+    if(droppedVisibility&&visibilityMode==='preserve')
+      throw new Error('目标没有 IK，无法安全写入第 '+first+' 帧起的模型隐藏记录。若确认舍弃显隐，请用 visibilityMode="drop" 重新预演。');
+    // Regenerate all required switches from the retargeted tracks. A model
+    // key does not have to carry over just because an IK switch occurred.
+    rows.length=0;byFrame.clear();
+  }
   let ikKeys=0;
-  for(const keys of switches.values()){
+  for(const [name,keys] of switches){
+    if(ikNames&&!ikNames.has(name))throw new Error('IK 开关不在目标控制器名单中。');
     if(!Array.isArray(keys))throw new Error('VMD IK 轨道格式无效。');
     if(keys.length>maxKeys)throw new Error('VMD IK 关键帧数量超限。');
     ikKeys+=keys.length;
   }
   if(!bones.length&&!morphs.length&&!ikKeys)throw new Error('没有可写入 VMD 的模型动作轨道。');
-  const base=58+111*bones.length+23*morphs.length+scene.length+padding+4+21*ikKeys+tail.length;
-  checkSize(base+9*rows.length);
+  const base=58+111*bones.length+23*morphs.length+scene.length+padding+4+tail.length;
+  checkSize(base+21*ikKeys+9*rows.length);
 
   // Count first, then write directly into a single output buffer. The per-frame
   // cursor avoids making a second object for every individual switch key.
@@ -113,8 +143,15 @@ export function writeRetargetVmd(motion,{modelName,bones=[],morphs=[],switches=n
       if(++row.count>16384)throw new Error('VMD 同一帧的 IK 开关数量超限。');
     }
   }
-  const size=base+9*rows.length;
+  if(complete&&rows.length&&ikNames.size>16384)throw new Error('VMD 同一帧的 IK 开关数量超限。');
+  const count=complete?rows.length*ikNames.size:ikKeys;
+  const size=base+9*rows.length+21*count;
   checkSize(size);
+  // One state and cursor per controller, never rows × controllers objects.
+  const panel=complete&&rows.length?[...ikNames].map(name=>({
+    bytes:nameBytes(name,20),enabled:true,cursor:0,
+    keys:[...(switches.get(name)??[])].sort((a,b)=>a.frame-b.frame)
+  })):null;
   const out=Buffer.alloc(size);
   out.write('Vocaloid Motion Data 0002');
   (encodeName(modelName,20)??Buffer.from('Retarget')).copy(out,30);
@@ -127,10 +164,17 @@ export function writeRetargetVmd(motion,{modelName,bones=[],morphs=[],switches=n
     visible=row.visible??visible;
     p=out.writeUInt32LE(row.frame,p);
     out[p++]=visible;
-    p=out.writeUInt32LE(row.count,p);
-    row.cursor=p;p+=21*row.count;
+    p=out.writeUInt32LE(panel?.length??row.count,p);
+    if(panel){
+      for(const c of panel){
+        if(c.keys[c.cursor]?.frame===row.frame)c.enabled=c.keys[c.cursor++].enabled;
+        c.bytes.copy(out,p);out[p+20]=Number(c.enabled);p+=21;
+      }
+    }else{
+      row.cursor=p;p+=21*row.count;
+    }
   }
-  for(const [name,keys] of switches){
+  if(!panel)for(const [name,keys] of switches){
     const bytes=nameBytes(name,20);
     for(const {frame,enabled} of keys){
       const row=byFrame.get(frame);
@@ -140,5 +184,5 @@ export function writeRetargetVmd(motion,{modelName,bones=[],morphs=[],switches=n
     }
   }
   tail.copy(out,p);
-  return out;
+  return {vmd:out,ikTracks:panel?.length??switches.size,droppedVisibility};
 }

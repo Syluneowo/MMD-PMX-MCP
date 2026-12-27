@@ -2,9 +2,9 @@
 
 服务名为 `mmd_pmx`，适配 Windows 上的 MikuMikuDance 十周年汉化版 x64 和 PMXEditor 0.2.5.7 x64。Codex 通过标准输入和输出启动服务。它不监听网络端口，也不需要额外的 API 密钥。
 
-**1.9.0** 在[骨架匹配和 VMD 重定向](docs/retarget.md)中加入[多段扭转骨、关节 IK 限位和脚底防滑](docs/advanced-motion.md)。可以先查目标骨架，在离线报告里逐段核对滑步，再另存为 VMD。导出的动作可接着用于逐帧穿模检查、修复和布料解算。
+**1.9.1** 支持[骨架匹配和 VMD 重定向](docs/retarget.md)，可处理[多段扭转骨、关节 IK 限位和脚底防滑](docs/advanced-motion.md)。脚踩地期间切换 IK 时，会把大腿与膝盖的关键帧对齐到锁脚姿势，同时保留控制器。导出的动作可接着用于逐帧穿模检查、修复和布料解算。
 
-从 1.8.0 升级可保留 `settings.json`、桌面程序和 1.2.0 插件，更新源码并重新连接 MCP 服务。从 1.5 至 1.7 系列升级还需运行 `node build.mjs --desktop-only`。从更早版本升级请先运行 `npm.cmd ci --ignore-scripts` 并按安装步骤重建。
+从 1.8.0 或 1.9.0 升级可保留 `settings.json`、桌面程序和 1.2.0 插件，更新源码并重新连接 MCP 服务。导出前请重新预演，旧的重定向 `planId` 已失效。从 1.5 至 1.7 系列升级还需运行 `node build.mjs --desktop-only`。从更早版本升级请先运行 `npm.cmd ci --ignore-scripts` 并按安装步骤重建。
 
 ## 安装
 
@@ -86,7 +86,7 @@ node call.mjs bridge_status
 | `mmd_seek` | 跳帧并核对结果 |
 | `mmd_view` | 切换前后、上下、左右视角，不注册关键帧 |
 | `mmd_playback` | 请求播放或停止并返回实际按钮状态 |
-| `mmd_load` | 向 MMD 投递 PMX、PMD、VMD、VPD、WAV |
+| `mmd_load` | 向 MMD 投递 PMX、PMD、VMD、VPD、WAV。预查 VMD 0002，在投递前拦截含空 IK 表的显隐帧 |
 | `mmd_model_prompt` | 按本次模型对话框的标识确认或取消 |
 | `vmd_create` | 写入新的线性插值相机 VMD 或骨骼、表情 VMD。按 30 fps 设计，名称需能用 CP932 表示，骨骼四元数顺序为 xyzw |
 
@@ -289,6 +289,9 @@ node call.mjs bridge_status
 | `Compare.html` | `Atlas.pmx` | 比较关闭锁脚的 `Uncorrected.vmd` 和自动校正的 `Atlas.vmd`。选左脚第 18 至 38 帧，打开脚部特写 |
 | `Limited.html` | `Atlas.pmx` | `Limited.vmd` 把左膝限制在 45° 以内。进入「扭转与 IK」，点击限位记录查看第 44 帧 |
 | `Roll.html` | `Relay.pmx` | 对比 `Rigid.vmd` 和 `Relay.vmd` 的袖筒扭转。用「扭转与 IK」查看第 54 帧的分配角，检查 `Excerpt.vmd` 从第 48 帧截取后的转向 |
+| `Handoff.html` | `Atlas.pmx` | 把 Relay 的 `Switch.vmd` 转给 Atlas。对照 `Slide.vmd`、保留 IK 开关的 `Handoff.vmd` 和烘焙版 `Baked.vmd`，检查第 25、32 帧的鞋跟 |
+
+同一段 `Switch.vmd` 还会烘焙成纯 FK 模型 `Pilot.pmx` 使用的 `Return.vmd`。模型显隐和 IK 开关共用 VMD 记录，空 IK 表可能导致 MMD 加载时退出。目标无 IK 且源始终可见时，重定向会省略这些记录。若源有隐藏帧，请先查看[显隐处理说明](docs/retarget.md#模型显隐与-ik-开关)。
 
 #### 逐帧检测
 
